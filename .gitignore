@@ -1,0 +1,16 @@
+node_modules/
+dist/
+references/
+.DS_Store
+*.log
+.env
+.env.*
+
+.asset-env/
+*.blend1
+__pycache__/
+
+# Local development tools and historical bundles
+/.agents/
+/RiverMarch-*.zip
+*.pyc

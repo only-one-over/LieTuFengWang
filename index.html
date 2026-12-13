@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>三国行纪 · 平匪令</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body,
+      #game {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #141210;
+        font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      }
+      #game { position:relative; z-index:1; background:transparent; }
+      .relief { position:fixed; inset:0; margin:auto; width:min(100vw,177.77778vh); height:min(100vh,56.25vw); pointer-events:none; }
+      .dispatch {
+        margin: auto;
+        width: min(520px, 94vw);
+        padding: clamp(16px, 4vw, 32px);
+        border: 1px solid #b89a5c;
+        box-shadow: inset 0 0 0 5px #201f19, inset 0 0 0 6px #67583c, 0 18px 60px #0008;
+        color: #f3e9cc;
+        background: #24251f;
+      }
+      .dispatch::backdrop { background: #10120ec2; }
+      .dispatch h2 {
+        color: #f3cf87;
+        font: bold 26px SimSun, serif;
+        letter-spacing: 3px;
+      }
+      .dispatch p {
+        margin: 16px 0;
+        padding: 12px 0;
+        border-block: 1px solid #76633d;
+        white-space: pre-line;
+        line-height: 1.9;
+      }
+      .dispatch button {
+        margin: 4px 8px 4px 0;
+        border: 1px solid #917a4e;
+        padding: 9px 13px;
+        background: #3a392b;
+        color: #ffe7af;
+        cursor: pointer;
+        font: inherit;
+      }
+      .dispatch button:first-of-type { background: #793d2b; }
+      .dispatch button:hover, .dispatch button:focus-visible { background: #685437; }
+      .title { text-align: center; background: linear-gradient(155deg,#334238,#181e1b 65%); }
+      .title h1 { font: bold 52px SimSun, serif; letter-spacing: .18em; color: #f3cf87; }
+      .title small { display: block; margin-bottom: 14px; letter-spacing: .45em; }
+      .title button { width: 100%; padding: 14px 0; }
+      .title::backdrop { background: radial-gradient(ellipse at top, #395747, #111915 75%); }
+      .title::backdrop { background: linear-gradient(#14191688,#100f0ce8),var(--atlas) center/cover; }
+      .dispatch.title { width:min(930px,96vw); padding:clamp(14px,3vh,34px); background:#141b18ed; }
+      .title h1 { font-size:clamp(30px,6vh,58px); }
+      .title p { margin:8px 0; padding:6px; font-size:14px; }
+      .selection { display:grid; grid-template-columns:repeat(3,1fr); gap:1.6vw; }
+      .selection .officer { display:grid; padding:0 0 14px; gap:7px; background:#24241d; margin:0; overflow:hidden; transition:transform .18s; }
+      .selection .officer:hover,.selection .officer:focus-visible { transform:translateY(-4px); border-color:#ffdc90; background:#45261f; }
+      .portrait { display:block; width:100%; height:min(40vh,33vw); background:var(--portraits) var(--face) 26%/300% auto no-repeat; }
+      .officer strong { font: bold clamp(18px,3vw,30px) SimSun,serif; letter-spacing:.18em; }
+      .officer em { font-style:normal; color:#dca873; }
+      .officer span,.officer small { margin:0; font-size:13px; letter-spacing:0; color:#eee0bd; }
+      .dispatch>.portrait { float:left; width:33%; height:auto; aspect-ratio:2/3; margin:0 20px 12px 0; border:1px solid #b89a5c; }
+      @media(max-width:600px) {
+        .selection { grid-template-columns:1fr; }
+        .selection .officer { grid-template-columns:90px 1fr; padding:0; align-items:center; }
+        .portrait { grid-row:span 4; height:125px; }
+      }
+      .siege-map {
+        margin-top: 14px;
+        border: 1px solid #a5884d;
+        background: linear-gradient(#19201df0,#20211cdb),var(--atlas) center/cover;
+      }
+      .siege-map svg { display: block; width:100%; max-height: min(190px,30vh); }
+      .siege-map + p { margin-top: 6px; border-top: none; }
+      .dispatch table { width:100%; text-align:center; font-size:14px; border-collapse:collapse; margin:10px 0 15px; }
+      .dispatch td { padding:5px 2px; border-bottom:1px solid #b7975933; white-space:nowrap; }
+      .dispatch tr:first-child { background:#161d19; color:#edc784; }
+      .dispatch td button { font-size:14px; padding:5px 9px; margin:0; }
+      .dispatch td .local,.dispatch td.local { color:#77dac3; }
+      .dispatch td button:disabled { background:#343428; opacity:.56; cursor:default; }
+      .dispatch:has(table) { width:min(740px,96vw); }
+      .dispatch:has(.prices) { padding:18px 24px; }
+      .dispatch:has(.prices) p { font-size:14px; line-height:1.65; margin:6px 0; padding:6px 0; }
+      .dispatch:has(.prices)>button { position:absolute; top:11px; right:16px; padding:5px 12px; font-size:14px; }
+      .dispatch .prices { margin:6px 0 0; }
+      .dispatch .prices td { padding:3px 1px; }
+      .dispatch .prices button { padding:3px 12px; }
+      .dispatch .prices tr:nth-child(even) { background:#b7975909; }
+      .dispatch.services { width:min(725px,96vw); padding:24px; }
+      .services p { font-size:14px; margin:10px 0; padding:6px 0; line-height:1.8; }
+      .services aside { color:#9de5ce; font-size:14px; }
+      .services button { font-size:14px; }
+      .services .back { float:right; background:#255549; }
+      .town { position:fixed; inset:0; z-index:10; color:#ffebc9; pointer-events:auto; }
+      .town header,.town nav { position:absolute; display:flex; align-items:center; gap:14px; z-index:1; background:#15221fee; padding:10px 18px; border:1px solid #b29560; }
+      .town header { left:2%; right:2%; top:2.5%; }
+      .town header b { color:#ffda8c; letter-spacing:3px; font: bold 24px SimSun,serif; }
+      .town header small { flex:1; font-size:15px; }
+      .town nav { bottom:3%; left:50%; transform:translateX(-50%); max-width:96%; width:max-content; font-size:14px; }
+      .town :is(header,nav) button,.town .sign { font:inherit; padding:9px 16px; color:#ffdf9d; border:1px solid #b4965f; background:#552d20ef; cursor:pointer; }
+      .town .sign { position:absolute; transform:translate(-50%,-50%); background:#16231fee; white-space:nowrap; box-shadow:0 4px 10px #160e0955; }
+      .town .sign::after { content:""; position:absolute; border:7px solid transparent; border-top-color:#f6c880; bottom:-15px; left:calc(50% - 7px); }
+      .town button:enabled:hover { background:#88653a; }
+      @media(max-width:760px) {
+        .town header,.town nav { font-size:12px; gap:5px; padding:6px; }
+        .town header small { font-size:12px; }
+        .town nav button { white-space:nowrap; padding:6px; }
+        .town header b { font-size:16px; }
+        .town .sign { font-size:12px; padding:6px; }
+        .dispatch.services { padding:15px; }
+        .dispatch td,.dispatch td button { font-size:12px; padding:4px 2px; }
+      }
+      .dispatch { max-height:94vh; overflow:auto; scrollbar-color:#9a7544 #1c221d; }
+      .dispatch.pack { width:min(1090px,96vw); }
+      .fitting { display:flex; align-items:center; gap:16px; }
+      .fitting>div { width:23%; flex-shrink:0; text-align:center; background:#182d2a; padding-bottom:9px; }
+      .fitting canvas { width:100%; display:block; }
+      @media(max-width:940px) {
+        .fitting { display:block; }
+        .fitting>div { width:180px; margin:auto; }
+      }
+      .pack td button { margin:0 2px; }
+      .pack aside,.construction aside { margin:8px 0; }
+      .planning > :is(header,nav,.sign) { display:none; }
+      .planner { --rail:clamp(264px,23vw,345px); position:absolute; inset:0; color:#f3e9cc; background:linear-gradient(90deg,transparent 55%,#101a1766); }
+      .planner button { color:#fbeac4; font:inherit; cursor:pointer; background:#24443a; border:1px solid #aa925a; padding:9px 11px; }
+      .planner button:disabled { opacity:.52; cursor:default; }
+      .blueprint,.census,.decree { position:absolute; background:#132521f7; border:1px solid #b99b63; box-shadow:0 6px 24px #19160c60; }
+      .blueprint { right:12px; top:12px; bottom:12px; width:var(--rail); padding:16px; overflow:auto; font-size:14px; }
+      .blueprint h2,.census b { font:bold 23px SimSun,serif; letter-spacing:3px; color:#f4d392; }
+      .catalogue { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:14px 0; }
+      .catalogue button { padding:4px 0 7px; background:#192f2d; font-size:13px; }
+      .catalogue canvas { display:block; margin:auto; width:min(100%,125px); height:clamp(50px,10vh,96px); object-fit:contain; }
+      .blueprint h3 { color:#e9c580; }
+      .blueprint p,.blueprint small { margin:9px 0; display:block; line-height:1.6; }
+      .blueprint small { color:#86d5bf; font-size:13px; }
+      .blueprint>button { width:100%; margin-top:6px; }
+      .blueprint>button:first-of-type { background:#873f29; }
+      .census,.decree { display:flex; align-items:center; justify-content:space-around; gap:6px; flex-wrap:wrap; padding:11px; left:12px; right:calc(var(--rail) + 24px); font-size:14px; }
+      .census { top:12px; }
+      .decree { bottom:12px; padding:9px; font-size:13px; }
+      .decree button { padding:7px; }
+      .lamps { background:linear-gradient(120deg,#602f23,#39281e); border:1px solid #b88142; padding:10px; margin:9px 0; font-size:13px; line-height:1.6; }
+      .lamps strong { font: bold 17px SimSun,serif; color:#ffdc94; }
+      .lamps button { margin-top:6px; width:100%; padding:5px; background:#873f29; }
+      .lots { position:absolute; inset:80px calc(var(--rail) + 20px) 90px 0; }
+      .lots button { position:fixed; transform:translate(-50%,-50%); border-radius:50%; background:#183b2bc9; padding:5px 8px; font-size:15px; }
+      .lots .occupied { border-radius:3px; font-size:12px; padding:5px; white-space:nowrap; }
+      .lots .neighbor { border:2px solid #91e4ca; box-shadow:0 0 10px #78dccba8; }
+      .townTabs { display:flex; gap:4px; }
+      .townTabs button { flex:1; padding:9px 2px; }
+      .townTabs button:disabled { background:#836030; color:white; opacity:1; }
+      .ward { font-size:12px; color:#dec997; padding:8px; border-block:1px solid #a78b4b70; margin:10px 0; line-height:1.8; }
+      .ward span { display:block; }
+      .ward em { color:#ffa17d; }
+      .planner .chosen { color:#ffdf89; border-color:#ffe7aa; outline:2px solid #f3b855; background:#774022; }
+      .lots.flat { display:grid; grid-template-columns:repeat(6,1fr); background:#21372e; }
+      .lots.flat button { position:static; transform:none; border-radius:0; }
+      .dispatch.manifest { width:min(812px,96vw); background:linear-gradient(126deg,#172f2b,#25261d); padding:24px; }
+      .manifest .exit { float:right; margin:0; }
+      .manifest h2 { line-height:42px; }
+      .manifest p { margin:12px 0; padding:6px 0; font-size:15px; }
+      .manifest aside { color:#94dcc6; line-height:1.6; margin-bottom:10px; }
+      .manifest .consignments { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:12px; }
+      .manifest article { background:linear-gradient(112deg,#fbebc4,#d7be8a); color:#433423; padding:20px; border:1px solid #bb9455; box-shadow:inset 0 0 0 5px #54361517; line-height:1.9; }
+      .manifest h3 { font:bold 21px SimSun,serif; border-bottom:1px dashed #744b28; padding:8px 0 12px; margin-bottom:10px; }
+      .manifest strong { display:block; color:#206553; margin:10px 0; }
+      .manifest article button { font-size:14px; margin-right:4px; }
+      .manifest article .cancel { background:transparent; color:#76331f; }
+      .manifest footer { color:#d0b782; font-size:14px; margin-top:14px; }
+      .manifest td { padding:4px; }
+      .dispatch button:disabled { opacity:.62; cursor:default; background:#363d33; }
+      @media(max-width:800px) {
+        .town header button { padding:6px; white-space:nowrap; }
+        .dispatch.pack td { white-space:normal; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
