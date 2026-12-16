@@ -2,8 +2,9 @@ import * as T from 'three';
 import { bank, edge, Field, ground, landmarks, lane } from './fields';
 import { Atlas } from './atlas';
 import { Parts } from './models';
+import { createTerrainTextures } from './realism';
 
-export function valley(scene:T.Scene,field:Field) {
+export function valley(scene:T.Scene,field:Field,maxAnisotropy=8) {
   const elevation=(x:number,z:number)=>ground(field,x,z);
   const palette={
     ridge:[0x626d65,0xa09976,0xc6d2d4],grove:[0x304e37,0x849743,0xced6b2],
@@ -19,7 +20,17 @@ export function valley(scene:T.Scene,field:Field) {
   const path = (z: number) => Math.sin(z*.089)*3;
   const tile=64;
   const extent=Math.ceil((edge+64)/tile)*tile;
-  const material=new T.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const groundTex = createTerrainTextures(maxAnisotropy, 9);
+  const material=new T.MeshStandardMaterial({
+    vertexColors:true,
+    flatShading:false,
+    map: groundTex.map,
+    normalMap: groundTex.normalMap,
+    normalScale: new T.Vector2(0.75, 0.75),
+    roughnessMap: groundTex.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
   const chunks:T.Mesh[]=[];
   for(let cx=-extent+tile/2;cx<extent;cx+=tile) for(let cz=-extent+tile/2;cz<extent;cz+=tile) {
     const terrain=new T.PlaneGeometry(tile,tile,32,32).rotateX(-Math.PI/2);
@@ -32,30 +43,40 @@ export function valley(scene:T.Scene,field:Field) {
       const d = Math.abs(x-path(z));
       const color = new T.Color(palette[0]).lerp(new T.Color(palette[1]),
         .5+.23*Math.sin(x*.37+z*.14)+.18*Math.cos(z*.29)+noise*.1);
-      if (d<2.8+noise*.8) color.lerp(new T.Color(0xb79262),.8);
-      if(field==='bridge' && Math.abs(z)<bank+2) color.lerp(new T.Color(0xc3ab7f),.83);
-      if(field==='ridge' && Math.abs(x)>57) color.lerp(new T.Color(0xdfe4dd),Math.min(.85,(Math.abs(x)-57)/49));
+      if (d<2.8+noise*.8) color.lerp(new T.Color(0x9a7d56),.82);
+      if(field==='bridge' && Math.abs(z)<bank+2) color.lerp(new T.Color(0xb09972),.83);
+      if(field==='ridge' && Math.abs(x)>57) color.lerp(new T.Color(0xd2d8d1),Math.min(.85,(Math.abs(x)-57)/49));
       if(field==='village' && Math.abs(x)>12 && Math.abs(x)<60 && Math.abs(z)>30 && Math.abs(z)<49)
-        color.setHex(Math.floor(x*.54)%2?0xc6a447:0x9e8335);
-      color.multiplyScalar(.84+noise*.23);
+        color.setHex(Math.floor(x*.54)%2?0xb39344:0x8e7634);
+      color.multiplyScalar(.78+noise*.24);
       colors.push(color.r,color.g,color.b);
     }
     terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     terrain.computeVertexNormals();
     const chunk=new T.Mesh(terrain,material);
     chunk.position.set(cx,0,cz);
+    chunk.receiveShadow=true;
     chunks.push(chunk);
     scene.add(chunk);
   }
-  function update(x:number,z:number,overhead:boolean) {
+  const wake={value:new T.Vector3()};
+  const {sky, sun} = daylight(scene);
+  function update(x:number,z:number,overhead:boolean,hx:number,hz:number,speed:number) {
+    wake.value.set(hx,hz,overhead?0:Math.min(1,speed/8));
+    // Snap directional shadow camera cleanly to player coordinates (texel-snapped to avoid shadow shimmer!)
+    const snap = 0.5;
+    const sx = Math.round(hx / snap) * snap;
+    const sz = Math.round(hz / snap) * snap;
+    sun.target.position.set(sx, elevation(sx, sz), sz);
+    sun.position.set(sx - 34, sun.target.position.y + 48, sz - 28);
+    sun.target.updateMatrixWorld();
     for(const chunk of chunks) {
       const dx=Math.max(0,Math.abs(chunk.position.x-x)-tile/2);
       const dz=Math.max(0,Math.abs(chunk.position.z-z)-tile/2);
       chunk.visible=overhead || dx*dx+dz*dz<236*236;
     }
   }
-  const sky=daylight(scene);
-  scene.fog=new T.FogExp2(palette[2],field==='grove'?.012:.008);
+  scene.fog=new T.FogExp2(palette[2],field==='grove'?.0105:.0068);
   const landscape=new Atlas(scene,1250);
   const p=new Parts(scene,12500);
   // Closed ridges keep a continuous skyline through a full camera orbit.
@@ -103,13 +124,52 @@ export function valley(scene:T.Scene,field:Field) {
     const x=(i%2?1:-1)*(edge+4+random()*7),z=edge*Math.sin(a);
     landscape.add('pine',0,x,elevation(x,z),z,a,1.3+random()*1.7);
   }
+  const grass=new T.InstancedMesh(new T.ConeGeometry(.085,1,4),new T.ShaderMaterial({
+    uniforms:{wake,low:{value:new T.Color(palette[0])},high:{value:new T.Color(palette[1])}},
+    vertexShader:`
+      uniform vec3 wake;
+      varying float shade;
+      varying float mist;
+      void main() {
+        vec4 pos=instanceMatrix*vec4(position,1.);
+        vec2 offset=pos.xz-wake.xy;
+        float tip=position.y+.5;
+        float force=(1.-smoothstep(.3,2.6,length(offset)))*tip*wake.z;
+        pos.xz+=offset*.36*force;
+        pos.y-=.22*force;
+        shade=.2+.65*tip;
+        mist=smoothstep(40.,140.,distance(pos.xyz,cameraPosition));
+        gl_Position=projectionMatrix*viewMatrix*pos;
+      }`,
+    fragmentShader:`
+      uniform vec3 low,high;
+      varying float shade;
+      varying float mist;
+      void main(){
+        gl_FragColor=vec4(mix(mix(low,high,shade)*.88,vec3(.56,.38,.22),mist),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }),9700);
+  const blade=new T.Object3D();
+  grass.count=0;
   for(let i=0;i<9700;i++) {
     const x=(random()-.5)*(edge*2+16),z=(random()-.5)*(edge*2+16);
     if(field==='bridge' && Math.abs(z)<bank+.6) continue;
     if(Math.abs(x-path(z))<2.9) continue;
-    p.origin(x,elevation(x,z),z,random()*6);
-    p.part('peak',palette[i%2],0,.085,0,.115,.14+random()*.29,.14,.34);
+    const height=.14+random()*.29;
+    blade.position.set(x,elevation(x,z)+height*.45,z);
+    blade.rotation.set(.34,random()*6,0);
+    blade.scale.set(1,height,1);
+    blade.updateMatrix();
+    grass.setMatrixAt(grass.count++,blade.matrix);
   }
+  const maxGrass=grass.count;
+  function setFoliage(density:number) {
+    grass.count=Math.max(0,Math.min(maxGrass,Math.round(maxGrass*density)));
+  }
+  grass.instanceMatrix.needsUpdate=true;
+  scene.add(grass);
   for(const side of [-1,1]) {
     for(let i=-edge/8;i<=edge/8;i++) {
       for(const [x,z] of [[side*(edge+3),i*8],[i*8,side*(edge+3)]]) {
@@ -161,7 +221,7 @@ export function valley(scene:T.Scene,field:Field) {
   }
   landscape.flush();
   p.flush();
-  return {sky,landscape,update};
+  return {sky,sun,landscape,update,setFoliage,disposeTextures:()=>groundTex.dispose()};
 }
 
 function crossing(p:Parts,random:()=>number) {
@@ -212,9 +272,16 @@ export function daylight(scene:T.Scene) {
       #include <colorspace_fragment>
     }`,
   }));
-  scene.add(sky,new T.HemisphereLight(0xfff5df,0xa18d83,1.75));
-  const sun=new T.DirectionalLight(0xffe1ae,2.15);
-  sun.position.set(-40,63,-32);
-  scene.add(sun);
-  return sky;
+  scene.add(sky,new T.HemisphereLight(0xd9e8ff,0x5a4c3f,0.92));
+  const sun=new T.DirectionalLight(0xffdfad,2.85);
+  sun.position.set(-34,48,-28);
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.bias=-0.00045;
+  sun.shadow.normalBias=0.035;
+  const sc=sun.shadow.camera;
+  sc.near=6; sc.far=140;
+  sc.left=-36; sc.right=36; sc.top=36; sc.bottom=-36;
+  scene.add(sun,sun.target);
+  return {sky,sun};
 }

@@ -1,3 +1,4 @@
+import {clips,sample,successor} from '../battle/clips';
 import { Fitting } from './fitting';
 import type { Outfit } from '../rules/items';
 import { district } from './district';
@@ -7,8 +8,13 @@ import { Atlas } from '../battle/atlas';
 import { Parts } from '../battle/models';
 import { Fighter } from '../battle/combat';
 import { daylight } from '../battle/valley';
+import { configureRendererRealism, createBattleEnvironment } from '../battle/realism';
 import { CityData, FACTION_COLORS } from '../rules/gameState';
 import { specialty } from '../rules/trade';
+import { BatSystem, officerSkin, type GeneralSkin } from '../bat/batMesh';
+import { QUALITY_PRESETS, detectGpuInfo, loadGraphicsSettings } from '../rules/graphics';
+
+const townHeroTransform = new T.Object3D();
 
 export const stops=[
   {name:'西市',service:'买卖货物',x:-5,z:4,color:0x26736a},
@@ -22,7 +28,9 @@ export class TownView {
   private renderer=new T.WebGLRenderer({antialias:true});
   private scene=new T.Scene();
   private camera=new T.PerspectiveCamera(51,1,.12,300);
-  private sky=daylight(this.scene);
+  private sky: T.Mesh<T.SphereGeometry, T.ShaderMaterial>;
+  private sun: T.DirectionalLight;
+  private envTex: T.Texture;
   private buildings=new Atlas(this.scene,100);
   private people=new Atlas(this.scene,36);
   private details=new Parts(this.scene,2400);
@@ -38,9 +46,33 @@ export class TownView {
   private height=0;
   private time=0;
   private residents=0;
+  private bat=new BatSystem();
+  private heroSkin: GeneralSkin;
+  private fitting: Fitting;
 
-  constructor(root:HTMLElement,city:CityData) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+  constructor(root:HTMLElement,city:CityData,playerArmy='中原义勇') {
+    this.heroSkin = officerSkin(playerArmy);
+    this.fitting = new Fitting(this.heroSkin);
+    configureRendererRealism(this.renderer, 1.04);
+    const { sky, sun } = daylight(this.scene);
+    this.sky = sky;
+    this.sun = sun;
+    this.envTex = createBattleEnvironment(this.renderer, false);
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.95;
+    const gpu = detectGpuInfo(this.renderer.getContext());
+    const preset = QUALITY_PRESETS[loadGraphicsSettings(gpu.recommended).tier];
+    this.renderer.setPixelRatio(Math.max(0.65, Math.min(devicePixelRatio || 1, preset.pixelRatioMax)));
+    this.renderer.shadowMap.enabled = preset.shadowMapSize > 0;
+    this.sun.castShadow = preset.shadowMapSize > 0;
+    const fill = new T.DirectionalLight(0x8fb8e4, 0.48);
+    fill.position.set(22, 18, 28);
+    this.scene.add(fill);
+    void this.bat.load('./bat', this.scene, 4, [this.heroSkin]).then(() => {
+      this.bat.applyQuality(preset, this.renderer.capabilities.getMaxAnisotropy());
+    }).catch(() => {
+      // Keep Atlas fallback cleanly when ./bat is unavailable
+    });
     const light=new T.DirectionalLight(0xffdeac,2.35);
     light.position.set(-4,7,5);
     this.plan.add(new T.HemisphereLight(0xfff5df,0xc19b85,1.86),light);
@@ -265,6 +297,7 @@ export class TownView {
     cam.updateProjectionMatrix();
     this.sky.position.copy(cam.position);
     this.people.reset();
+    if(this.bat.ready) this.bat.resetAll();
     this.shadows.reset();
     this.ghost.reset();
     if(hover) {
@@ -291,32 +324,43 @@ export class TownView {
     this.sky.position.copy(this.camera.position);
     const a=this.people, p=this.shadows;
     a.reset(); p.reset();
+    if(this.bat.ready) this.bat.resetAll();
     const shadow=(px:number,pz:number)=>{
       p.origin(px,pz<-14?.034:0,pz);
       p.part('round',0x8d724f,.13,.014,.12,1.04,.025,.74);
     };
-    a.unit(hero,0,0,this.time,undefined,worn);
+    const useBat = this.bat.hasSkin(this.heroSkin);
+    const pose = a.unit(hero,0,0,this.time,undefined,worn,useBat);
+    if(useBat) {
+      townHeroTransform.position.set(hero.x, pose.floor, hero.z);
+      townHeroTransform.rotation.set(0, -hero.yaw + Math.PI, 0, 'YXZ');
+      townHeroTransform.scale.setScalar(1);
+      townHeroTransform.updateMatrix();
+      // Sheathed/unarmed when strolling in town
+      this.bat.pushUnit(this.heroSkin, 0, townHeroTransform.matrix, pose.frame, pose.next, -1, -1, false);
+    }
     shadow(hero.x,hero.z);
     for(let i=0;i<4;i++) {
       const site=stops[i],s=Math.sign(site.x);
-      a.add(i%2?'infantry':'porter',0,s*5.96,0,site.z-.88,-s*Math.PI/2,1,25,26,i===2?1:0);
+      a.add(i%2?'infantry':'porter',0,s*5.96,0,site.z-.88,-s*Math.PI/2,1,clips.idle.start,clips.idle.start+1,i===2?1:0);
       shadow(s*5.96,site.z-.88);
     }
     for(let i=0;i<8;i++) {
       const t=this.time*.32+i*1.75;
       const px=(i%2?1:-1)*(1.55+i*.31),pz=Math.sin(t)*12;
-      const f=(this.time*8+i)%8;
-      a.add('porter',0,px,0,pz,Math.cos(t)>0?Math.PI:0,.9+i*.015,f,(Math.floor(f)+1)%8,i%3);
+      const f=sample('walk',this.time*8/8+i*.13);
+      a.add('porter',0,px,0,pz,Math.cos(t)>0?Math.PI:0,.9+i*.015,f,successor('walk',f),i%3);
       shadow(px,pz);
     }
     for(let i=0;i<3+Math.min(15,this.residents);i++) {
       const x=(i%6-3)*6+Math.floor(i/6)*.23,z=-26+Math.sin(this.time*.24+i)*11;
-      const frame=(this.time*7+i)%8;
-      a.add('porter',0,x,.06,z,Math.cos(this.time*.24+i)>0?Math.PI:0,.95,frame,(Math.floor(frame)+1)%8,i%3);
+      const frame=sample('walk',this.time*7/8+i*.13);
+      a.add('porter',0,x,.06,z,Math.cos(this.time*.24+i)>0?Math.PI:0,.95,frame,successor('walk',frame),i%3);
       shadow(x,z);
     }
     this.lightMarket();
     p.flush(); a.flush();
+    if(this.bat.ready) this.bat.flushAll();
     this.renderer.render(this.scene,this.camera);
     for(const [i,label] of labels.entries()) {
       const site=stops[i];
@@ -327,15 +371,17 @@ export class TownView {
     }
   }
 
-  private fitting=new Fitting();
   portrait(w:import('../rules/items').Outfit,ride:boolean,yaw:number) {
-    const canvas=this.fitting.draw(this.renderer,w,ride,yaw);
-    this.renderer.render(this.scene,this.camera);
+    const restore = () => this.renderer.render(this.scene,this.camera);
+    const canvas=this.fitting.draw(this.renderer,w,ride,yaw,restore);
+    restore();
     return canvas;
   }
 
   dispose() {
+    this.bat.dispose();
     this.fitting.dispose();
+    this.envTex.dispose();
     this.people.dispose();
     this.buildings.dispose();
     for(const scene of [this.scene,this.plan]) scene.traverse(node=>{

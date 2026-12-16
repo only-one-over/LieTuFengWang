@@ -3,7 +3,7 @@ import type { CampaignState, EnemyParty } from './gameState';
 export const slots={armor:'衣甲',boots:'足履',saddle:'马具',token:'佩饰'};
 export const equipment={
   tunic:{name:'青布行衣',slot:'armor',price:0,detail:'轻装，起手较快'},
-  scale:{name:'玄鳞重甲',slot:'armor',price:0,detail:'持盾，减伤 30%，移动慢 20%'},
+  scale:{name:'玄鳞重甲',slot:'armor',price:0,detail:'铁盾与重甲，抗冲击，移动慢 20%'},
   coat:{name:'锦纹战袍',slot:'armor',price:175,detail:'轻装，生命上限 +24'},
   shoes:{name:'麻履',slot:'boots',price:0,detail:'普通步行'},
   boots:{name:'踏云靴',slot:'boots',price:82,detail:'步战移动 +15%'},
@@ -78,3 +78,13 @@ export function useLoot(c:CampaignState,k:Spoil) {
   c.bag[k]--;
   return '已使用'+spoils[k].name+'。';
 }
+
+// Resistance order follows slash, pierce, blunt and ranged game damage.
+export const protections={
+  cloth:{resist:[.04,.02,.02,.03],capacity:82,regen:24,mass:1},
+  hide:{resist:[.19,.12,.09,.14],capacity:96,regen:21,mass:1.1},
+  plates:{resist:[.36,.26,.17,.31],capacity:113,regen:19,mass:1.26},
+  armor:{resist:[.54,.4,.28,.47],capacity:134,regen:16,mass:1.45}
+};
+export type Armor=keyof typeof protections;
+export const coatMaterial={tunic:'cloth',coat:'hide',scale:'armor'} as const;

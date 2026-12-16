@@ -1,0 +1,180 @@
+{
+  "bones": [
+    "root",
+    "pelvis",
+    "spine",
+    "chest",
+    "neck",
+    "head",
+    "plume",
+    "clavicle_L",
+    "upper_arm_L",
+    "lower_arm_L",
+    "hand_L",
+    "socket_weapon_L",
+    "clavicle_R",
+    "upper_arm_R",
+    "lower_arm_R",
+    "hand_R",
+    "socket_weapon_R",
+    "cape_top",
+    "cape_mid",
+    "cape_low",
+    "socket_back",
+    "thigh_L",
+    "shin_L",
+    "foot_L",
+    "thigh_R",
+    "shin_R",
+    "foot_R"
+  ],
+  "numBones": 27,
+  "legBoneStart": 21,
+  "frames": 184,
+  "fps": 24,
+  "texWidth": 81,
+  "texHeight": 184,
+  "format": "RGBA16F",
+  "bytes": 119232,
+  "clips": {
+    "walk": {
+      "start": 0,
+      "count": 12,
+      "loop": true
+    },
+    "idle": {
+      "start": 12,
+      "count": 9,
+      "loop": true
+    },
+    "charge": {
+      "start": 21,
+      "count": 10,
+      "loop": true
+    },
+    "fall": {
+      "start": 31,
+      "count": 15,
+      "loop": false
+    },
+    "right": {
+      "start": 46,
+      "count": 15,
+      "loop": false
+    },
+    "guard_right": {
+      "start": 61,
+      "count": 5,
+      "loop": false
+    },
+    "hit_right": {
+      "start": 66,
+      "count": 7,
+      "loop": false
+    },
+    "left": {
+      "start": 73,
+      "count": 15,
+      "loop": false
+    },
+    "guard_left": {
+      "start": 88,
+      "count": 5,
+      "loop": false
+    },
+    "hit_left": {
+      "start": 93,
+      "count": 7,
+      "loop": false
+    },
+    "up": {
+      "start": 100,
+      "count": 17,
+      "loop": false
+    },
+    "guard_up": {
+      "start": 117,
+      "count": 5,
+      "loop": false
+    },
+    "hit_up": {
+      "start": 122,
+      "count": 7,
+      "loop": false
+    },
+    "down": {
+      "start": 129,
+      "count": 15,
+      "loop": false
+    },
+    "guard_down": {
+      "start": 144,
+      "count": 5,
+      "loop": false
+    },
+    "hit_down": {
+      "start": 149,
+      "count": 7,
+      "loop": false
+    },
+    "rebound": {
+      "start": 156,
+      "count": 6,
+      "loop": false
+    },
+    "break": {
+      "start": 162,
+      "count": 10,
+      "loop": false
+    },
+    "ride_legs": {
+      "start": 172,
+      "count": 12,
+      "loop": true
+    }
+  },
+  "skins": {
+    "HanShuo": {
+      "lod0": {
+        "file": "HanShuo_LOD0.glb",
+        "verts": 3678,
+        "tris": 7323,
+        "kb": 9016.1
+      },
+      "lod1": {
+        "file": "HanShuo_LOD1.glb",
+        "verts": 317,
+        "tris": 601,
+        "kb": 294.6
+      }
+    },
+    "ShenHeng": {
+      "lod0": {
+        "file": "ShenHeng_LOD0.glb",
+        "verts": 3652,
+        "tris": 7322,
+        "kb": 8370.6
+      },
+      "lod1": {
+        "file": "ShenHeng_LOD1.glb",
+        "verts": 292,
+        "tris": 604,
+        "kb": 261.6
+      }
+    },
+    "LuQingheng": {
+      "lod0": {
+        "file": "LuQingheng_LOD0.glb",
+        "verts": 3770,
+        "tris": 7460,
+        "kb": 8372.8
+      },
+      "lod1": {
+        "file": "LuQingheng_LOD1.glb",
+        "verts": 410,
+        "tris": 735,
+        "kb": 294.8
+      }
+    }
+  }
+}

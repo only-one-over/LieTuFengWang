@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiverMarch · 人马分档</title>
+<style>
+body{margin:3vw auto;width:min(94%,1190px);background:#eee9dd;color:#272a2b;font:16px system-ui}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font:600 24px Georgia,serif}nav{font-size:14px}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}
+section{margin-top:22px;border-top:1px solid #b6ac9c;padding:16px 0}
+img{display:block;margin:auto;width:var(--size,100%);max-width:100%}
+div{display:flex;text-align:center}div a{flex:1;font-weight:bold}small{display:block;color:#765031;font-weight:400;margin-top:4px}
+body:has(#sil:checked) img{filter:brightness(0)}footer{color:#655e52;font-size:13px;padding:16px}
+@media(max-width:600px){div{font-size:12px}}
+</style>
+<header><h1>RiverMarch　人马分档</h1><nav><label><input id="sil" type="checkbox"> 黑色剪影</label>
+<label>缩放 <input type="range" min="15" max="100" value="100" oninput="document.body.style.setProperty('--size',this.value+'%')"></label>
+<a href="tiers.blend">Blender 场景 ↗</a></nav></header>
+<section><img src="people.png" alt="从主将到民兵"><div id="people"></div></section>
+<section><img src="horses.png" alt="从名马到普通马"><div id="horses"></div></section>
+<footer>点击名称可下载 GLB。数字为单个静态模型的三角面数。两排分别取景，仅同排使用相同比例。</footer>
+<script>
+const counts = {
+  "T0": 9692,
+  "T1": 3788,
+  "T2": 1832,
+  "T3": 1076,
+  "H0": 9422,
+  "H1": 4188,
+  "H2": 2046
+}
+function labels(id,prefix,names){
+ names.forEach((name,i)=>{
+ const key=prefix+i, a=document.createElement('a')
+ a.href=key+'.glb'
+ a.download=key+'.glb'
+ a.innerHTML=key+'　'+name+'<small>'+counts[key].toLocaleString()+' 面</small>'
+ document.getElementById(id).append(a)
+ })
+}
+labels('people','T',['主将','精锐','正规军','民兵'])
+labels('horses','H',['名马','精锐战马','普通马'])
+</script></html>
+

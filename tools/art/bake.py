@@ -1,6 +1,6 @@
 """Run in an isolated bpy process. Never execute in a working artist scene."""
 from pathlib import Path
-from math import sin, cos, pi
+from motion import GAITS, PATTERNS, CLIPS, HORSE_FRAMES, PERSON_FRAMES, animate, imports
 from array import array
 import json, base64, argparse
 import bpy
@@ -12,7 +12,9 @@ args.add_argument('--build',type=float,default=1)
 args.add_argument('--horse-length',type=float,default=1)
 args.add_argument('--crest',type=float,default=1)
 args.add_argument('--unity',type=Path,default=ROOT/'UnityBridge')
+args.add_argument('--motions',type=Path)
 opt=args.parse_args()
+tracks=imports(opt.motions)
 fbx=opt.unity/'Assets'/'RiverMarch'
 fbx.mkdir(parents=True,exist_ok=True)
 source=ROOT/'assets'
@@ -20,7 +22,6 @@ source.mkdir(exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 scene.render.fps_base=1
-PERSON_FRAMES=88
 scene.frame_end=PERSON_FRAMES
 bpy.context.preferences.filepaths.save_version=0
 scene.render.fps=16
@@ -58,74 +59,6 @@ def rig(form,name):
     bpy.ops.object.mode_set(mode='OBJECT')
     return obj
 
-def animate(obj,name):
-    riding=name in ('rider','general','guardRide')
-    for i in range(32 if name=="horse" else PERSON_FRAMES):
-        clip,step=divmod(i,8)
-        phase=step*pi/4
-        stride=sin(phase) if clip==0 else 0
-        attack=clip in (1,4,5,6)
-        guard=clip in (2,7,8,9)
-        side=1 if clip in (1,2) else -1 if clip in (4,7) else 0
-        lift=[0,.6,1,1,.96,.86,.43,0][step] if attack else 0
-        travel=[0,.6,1,.33,-.34,-1,-.55,0][step] if attack else 0
-        block=min(1,step/3) if guard else 0
-        flinch=[0,.9,1,.84,.54,.3,.11,0][step] if clip==10 else 0
-        thrust=[0,-.15,-.22,.6,1,.76,.36,0][step] if clip==6 else 0
-        high=lift if clip==5 else 0
-        arc=side*travel
-        base=.76 if name in ('archer','sharpshooter') else .91 if riding else .34
-        for bone in obj.pose.bones:
-            k=bone.name
-            s=-1 if k.endswith('-1') else 1
-            a=b=c=0
-            if k.startswith('thigh'): a=.67 if riding else .58*stride*s
-            if k.startswith('shin'): a=-.83 if riding else -.67*max(0,s*cos(phase))*(clip==0)
-            if k.startswith('arm'):
-                a=base-(0 if riding else .46*stride*s)
-                if s>0:
-                    a+=(1.38-base)*lift+.96*high*travel+.26*thrust
-                    if name in ('archer','sharpshooter'): a=base+.67*lift
-                    b=-.64*arc
-                    c=.35*arc
-                else:
-                    a+=.24*lift
-                if guard:
-                    target=1.18+.43*(clip==8)-.48*(clip==9)
-                    a+=(target-base)*block
-                    b=-.41*side*block
-                    c=(side*.32-s*.38)*block
-                a-=.41*flinch
-            if k.startswith('hand'):
-                if s>0 and name not in ('archer','sharpshooter'):
-                    a=-.96*lift-.95*thrust-.37*base-.86*block
-                    if side and attack:
-                        a-=(.64 if riding else .46)*lift
-                    b=-.34*arc-.38*side*block+.26*lift
-                    c=-.45*side*block
-                elif s<0:
-                    a=-base-.24*lift
-                    if guard: a-=(1.18+.43*(clip==8)-.48*(clip==9)-base)*block
-            if k=='torso':
-                a=.32*flinch-.19*thrust-.12*lift
-                b=-.51*arc-.16*side*block
-                c=.14*flinch-.08*side*block
-            if k=='head':
-                b=.32*arc
-                a=.16*flinch+.09*lift
-            if k=='neck': a=.08*stride
-            if k=='tail': b=.2*sin(phase)
-            if k.startswith(('upper','lower')):
-                side,end=map(int,k[5:].split('_'))
-                a=side*end*stride*.59 if k.startswith('upper') else -.61*end*max(0,side*end*cos(phase))*(clip==0)
-            bone.rotation_mode='XYZ'
-            bone.rotation_euler=(a,b,c)
-            bone.keyframe_insert('rotation_euler',frame=i+1)
-            if k=='root':
-                bone.location=(0,.055*abs(stride) if clip==0 else .012*sin(phase)-.055*flinch,0)
-                bone.keyframe_insert('location',frame=i+1)
-    obj.animation_data.action.name=name+'__stride_strike_guard_idle_directions_recoil'
-
 def model(form,name,arm):
     mesh=bpy.data.meshes.new(name)
     mesh.from_pydata([xyz(v) for v in form.vertices],[],form.faces)
@@ -160,22 +93,59 @@ def weather(obj):
     g.links.new(move.outputs[0],out.inputs[0])
     obj.modifiers.new('Erosion','NODES').node_group=g
 
+sockets=[]
+hoof_keys=['lower'+str(i)+'_'+str(j) for i in (-1,1) for j in (-1,1)]
+def region(joint,v):
+    if joint in hoof_keys: return 10+hoof_keys.index(joint)
+    if joint.startswith(('shin','thigh')): return 1
+    if joint=='torso' and v[2]>.39: return 7
+    return {'torso':2,'head':3,'arm-1':4,'arm1':5,'hand-1':6,'hand1':8}.get(joint,0)
+
 def bake(obj,frames,form):
     result=array('h')
+    trace=[]
+    zones=[region(j,v) for j,v in zip(form.weights,form.vertices)]
+    feet=[[i for i,k in enumerate(zones) if k==10+n] for n in range(4)] if 10 in zones else []
+    corrections=[0]*4
     for frame in range(1,frames+1):
         scene.frame_set(frame)
         mesh=obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        if obj.name=='horse_LOD0':
+            socket=obj.parent.pose.bones['saddleSocket']
+            x,y,z=socket.head
+            rx,ry,rz=obj.parent.pose.bones['root'].rotation_quaternion.to_euler()
+            sockets.append([round(v,5) for v in (x,z,-y,rx,ry,rz)])
+        if feet:
+            key,c=next((k,v) for k,v in GAITS.items() if v['start']<=frame-1<v['start']+v['count'])
+            for i,ids in enumerate(feet):
+                t=(frame-1-c['start'])/c['count']
+                weight=1
+                if key in PATTERNS:
+                    phases,stance,_=PATTERNS[key]
+                    swing=max(0,((t-phases[i])%1-stance)/(1-stance))
+                    weight=1-min(1,4*swing,4*(1-swing))
+                lowest=min(mesh.vertices[j].co.z for j in ids)
+                corrections[i]=0 if key=='fall' else max(-lowest*weight,-lowest)
         if frame==1:
             mesh.calc_loop_triangles()
             indices=[i for tri in mesh.loop_triangles for i in tri.vertices]
             color=[0]*len(mesh.vertices)
             for poly in mesh.polygons:
                 for v in poly.vertices: color[v]=list(PALETTE).index(mesh.materials[poly.material_index].name)
+        if form.trace_vertex>=0:
+            # Each section has four symmetric vertices. Sample the actual skinned mesh.
+            rings=getattr(form,'sections',None) or [range(i,i+4) for i in range(form.trace_vertex-8,form.trace_vertex+1,4)]
+            for ring in rings:
+                for axis in (0,2,1):
+                    value=sum(mesh.vertices[j].co[axis] for j in ring)/4
+                    trace.append(round(-value if axis==1 else value,4))
         for v in mesh.vertices:
             x,y,z=v.co
+            if feet and zones[v.index]>=10:
+                z+=corrections[zones[v.index]-10]*min(1,max(0,(.65-z)/.42))
             result.extend(round(t*1000) for t in (x,z,-y))
     legs=[i for i,joint in enumerate(form.weights) if joint.startswith(('thigh','shin'))]
-    return dict(indices=indices,color=color,frames=frames,legs=legs,vat=base64.b64encode(result.tobytes()).decode())
+    return dict(weaponSockets=trace,zones=zones,indices=indices,color=color,frames=frames,legs=legs,vat=base64.b64encode(result.tobytes()).decode())
 
 people=['infantry','archer','rider','captain','general','guardFoot','guardRide','sharpshooter','porter']
 walls=['gatehouse','rampart','portcullis','beacon']
@@ -192,12 +162,12 @@ for i,name in enumerate(people+['horse','fort','house','pine','rock','crate']+wa
         else: form=scenery(lod,name)
         if lod==0 and form.bones:
             arm=rig(form,name+'_rig')
-            animate(arm,name)
+            animate(arm,name,tracks)
             objects.append(arm)
         obj=model(form,name+'_LOD'+str(lod),arm)
         if name=='rock': weather(obj)
         objects.append(obj)
-        data=bake(obj,PERSON_FRAMES if name in people else 32 if arm else 1,form)
+        data=bake(obj,PERSON_FRAMES if name in people else HORSE_FRAMES if arm else 1,form)
         data['trace']=form.trace_vertex
         lods.append(data)
         pieces={}
@@ -213,7 +183,7 @@ for i,name in enumerate(people+['horse','fort','house','pine','rock','crate']+wa
                 part=wearable(template,slot,item)
                 mesh=model(part,key+'_LOD'+str(lod),arm)
                 modules.append(mesh)
-                baked=bake(mesh,32 if name=='horse' else PERSON_FRAMES,part)
+                baked=bake(mesh,HORSE_FRAMES if name=='horse' else PERSON_FRAMES,part)
                 baked['trace']=part.trace_vertex
                 library.setdefault(key,dict(lods=[],radius=0,height=0))['lods'].append(baked)
     radius=.72 if name=='horse' else .43 if arm else max(abs(v[0]) for v in form.vertices)
@@ -223,7 +193,7 @@ for i,name in enumerate(people+['horse','fort','house','pine','rock','crate']+wa
     bpy.ops.object.select_all(action='DESELECT')
     for item in objects: item.select_set(True)
     bpy.context.view_layer.objects.active=objects[0]
-    scene.frame_end=PERSON_FRAMES if name in people else 32
+    scene.frame_end=PERSON_FRAMES if name in people else HORSE_FRAMES
     bpy.ops.export_scene.fbx(filepath=str(fbx/(name+'.fbx')),use_selection=True,
         add_leaf_bones=False,bake_anim=bool(arm),bake_anim_use_all_actions=False,
         bake_anim_use_nla_strips=False,apply_unit_scale=True,axis_forward='-Z',axis_up='Y')
@@ -247,7 +217,15 @@ for i,name in enumerate(people+['horse','fort','house','pine','rock','crate']+wa
         objects[0].location=(walls.index(name)*24,34,0)
     else: objects[0].location=(i*3 if i<=len(people) else (i-len(people)-1)*10,0 if i<=len(people) else 12,0)
 scene.frame_end=PERSON_FRAMES
-catalog=dict(palette=[int(c,16) for c in PALETTE.values()],models=library)
+if tracks:
+    valid={b.name for b in bpy.data.objects['captain_rig'].pose.bones}
+    invalid={k for _,k in tracks}-valid
+    if invalid: raise ValueError('Unknown target bones '+str(invalid))
+for key,c in CLIPS.items():
+    scene.timeline_markers.new(key,frame=c['start']+1)
+(fbx/'gaits.json').write_text(json.dumps(dict(gaits=GAITS,saddleSocket=sockets),indent=2))
+(fbx/'clips.json').write_text(json.dumps(CLIPS,indent=2))
+catalog=dict(clips=CLIPS,gaits=GAITS,saddleSocket=sockets,palette=[int(c,16) for c in PALETTE.values()],models=library)
 (ROOT/'src/generated/catalog.json').write_text(json.dumps(catalog,separators=(',',':')))
 (fbx/'collisions.json').write_text(json.dumps(dict(entries=[dict(name=k,radius=v['radius'],height=v['height'])
     for k,v in library.items() if v['radius']>0])))

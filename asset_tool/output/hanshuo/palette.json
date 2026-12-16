@@ -1,0 +1,32 @@
+{
+  "triangles": {
+    "horse": 676,
+    "guardRide": 1516
+  },
+  "sampled": [
+    "team",
+    "steel",
+    "trim",
+    "red",
+    "skin",
+    "leather"
+  ],
+  "palette": {
+    "ink": "#25212a",
+    "steel": "#635551",
+    "trim": "#b6906e",
+    "team": "#564b53",
+    "skin": "#b97758",
+    "light": "#ede2bd",
+    "leather": "#8b6548",
+    "mane": "#342327",
+    "red": "#53291c",
+    "stone": "#917b62",
+    "roof": "#324450",
+    "pine": "#315343",
+    "moss": "#58704b",
+    "amber": "#cf782f",
+    "wood": "#865331",
+    "wall": "#dac297"
+  }
+}

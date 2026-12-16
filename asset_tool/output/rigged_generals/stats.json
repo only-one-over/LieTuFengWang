@@ -1,0 +1,35 @@
+{
+  "shared_rig": {
+    "bones": 27,
+    "frames": 120,
+    "clips": [
+      "idle",
+      "walk",
+      "slash_right",
+      "guard",
+      "ride_idle"
+    ],
+    "glb_kb": 65.4
+  },
+  "HanShuo": {
+    "vertices": 2984,
+    "triangles": 5136,
+    "weapon_triangles": 124,
+    "skin_only_kb": 382.1,
+    "full_with_clips_kb": 440.2
+  },
+  "ShenHeng": {
+    "vertices": 2446,
+    "triangles": 4020,
+    "weapon_triangles": 124,
+    "skin_only_kb": 328.1,
+    "full_with_clips_kb": 386.1
+  },
+  "LuQingheng": {
+    "vertices": 2200,
+    "triangles": 3796,
+    "weapon_triangles": 264,
+    "skin_only_kb": 277.9,
+    "full_with_clips_kb": 335.9
+  }
+}

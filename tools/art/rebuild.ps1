@@ -1,5 +1,6 @@
 param(
     [string]$UnityProject = "",
+    [string]$Motions = "",
     [double]$Build = 1.0,
     [double]$HorseLength = 1.0,
     [double]$Crest = 1.0
@@ -16,6 +17,7 @@ try {
     uv pip install --python $python -r tools/art/requirements.txt
     if ($LASTEXITCODE) { throw 'Blender Python setup failed' }
     $opts = @('--build', $Build, '--horse-length', $HorseLength, '--crest', $Crest)
+    if ($Motions) { $opts += @('--motions', (Resolve-Path -LiteralPath $Motions).Path) }
     if ($UnityProject) {
         $unity = (Resolve-Path -LiteralPath $UnityProject).Path
         if (!(Test-Path -LiteralPath "$unity/ProjectSettings/ProjectVersion.txt")) { throw 'Select a Unity project root' }

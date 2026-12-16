@@ -1,4 +1,8 @@
+import {clips,sample,successor} from '../battle/clips';
 import { Fitting } from './fitting';
+import { officerSkin } from '../bat/batMesh';
+import { QUALITY_PRESETS, detectGpuInfo, loadGraphicsSettings } from '../rules/graphics';
+import { configureRendererRealism } from '../battle/realism';
 import { district } from './district';
 import { level, plots, tenant, isLocal } from '../rules/building';
 import { horses } from '../rules/gameState';
@@ -28,12 +32,18 @@ export class CampaignView {
   private poses=new Map<Party,Pose>();
   private center={x:640,y:360};
   private time=0;
+  private fitting: Fitting;
   zoom=1;
 
   constructor(private c:CampaignState) {
+    this.fitting = new Fitting(officerSkin(c.player.name));
     const canvas=this.renderer.domElement;
     canvas.className='relief';
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+    const gpu = detectGpuInfo(this.renderer.getContext());
+    const preset = QUALITY_PRESETS[loadGraphicsSettings(gpu.recommended).tier];
+    configureRendererRealism(this.renderer, 1.02);
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.setPixelRatio(Math.max(0.65, Math.min(devicePixelRatio || 1, preset.pixelRatioMax)));
     this.renderer.setSize(1280,720,false);
     this.scene.background=new T.Color(0x305976);
     const sun=new T.DirectionalLight(0xffedc4,2.35);
@@ -174,13 +184,14 @@ export class CampaignView {
     const d=distance(p,pose);
     if(d>.001) {
       pose.angle=Math.atan2(p.x-pose.x,(pose.y-p.y)/tilt);
-      pose.stride=(pose.stride+d*.12)%8;
+      pose.stride=(pose.stride+d*.015)%1;
     }
     pose.x=p.x;
     pose.y=p.y;
     this.poses.set(p,pose);
-    const base=d>.001?pose.stride:24+(this.time*3+p.x*.03)%8;
-    const next=8*Math.floor(base/8)+(Math.floor(base)+1)%8;
+    const gait=d>.001?'walk':'idle';
+    const base=sample(gait,d>.001?pose.stride:this.time/clips.idle.duration+p.x*.004);
+    const next=successor(gait,base);
     const town=this.c.cities.find(city=>distance(city,p)<39);
     const place=this.marker(p);
     const x=X(place.x),z=Z(place.y),a=this.riders;
@@ -269,10 +280,10 @@ export class CampaignView {
     this.renderer.render(this.scene,this.camera);
   }
 
-  private fitting=new Fitting();
   portrait(w:import('../rules/items').Outfit,ride:boolean,yaw:number) {
-    const canvas=this.fitting.draw(this.renderer,w,ride,yaw);
-    this.renderer.render(this.scene,this.camera);
+    const restore = () => this.renderer.render(this.scene,this.camera);
+    const canvas=this.fitting.draw(this.renderer,w,ride,yaw,restore);
+    restore();
     return canvas;
   }
 

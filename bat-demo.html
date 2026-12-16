@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三国行纪 · GPU 骨骼纹理 (BAT) + 4 档画质分级压测验证</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1e242d; color: #ece6da; font: 13px/1.45 system-ui, -apple-system, sans-serif; }
+  #viewport { position: fixed; inset: 0; }
+  .panel {
+    position: fixed; top: 14px; left: 14px; width: 340px; max-width: calc(100vw - 28px);
+    background: rgba(24, 28, 36, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(229, 176, 74, 0.35); border-radius: 10px; padding: 14px 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45); z-index: 10;
+  }
+  h1 { margin: 0 0 4px; font: 600 16px Georgia, serif; color: #f2c972; }
+  .sub { font-size: 11.5px; color: #aab2c0; margin-bottom: 10px; }
+  .group { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); }
+  .label { font-size: 11px; color: #9ea7b8; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; display: block; }
+  .btn-row { display: flex; gap: 6px; }
+  button {
+    flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(45, 52, 66, 0.85); color: #e8e4da; cursor: pointer; font-size: 12px; font-weight: 500;
+  }
+  button:hover { border-color: #e5b04a; }
+  button.active { background: #c98f2e; border-color: #f4cf7a; color: #191612; font-weight: 700; }
+  .desc { font-size: 11.5px; color: #d6c8a8; margin-top: 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; }
+  select {
+    background: #232833; color: #ece6da; border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 5px; padding: 4px 8px; font-size: 12px;
+  }
+  label.chk { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: #d7dce6; }
+  .metrics {
+    position: fixed; top: 14px; right: 14px; width: 290px;
+    background: rgba(24, 28, 36, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(229, 176, 74, 0.35); border-radius: 10px; padding: 12px 14px;
+    z-index: 10; font-variant-numeric: tabular-nums;
+  }
+  .metrics h2 { margin: 0 0 8px; font-size: 13px; color: #f2c972; }
+  .kv { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 12px; }
+  .kv span:first-child { color: #9ea7b8; }
+  .kv strong { color: #f4f1ea; }
+  .gpu { margin-top: 8px; font-size: 11px; color: #8ec5c8; word-break: break-word; }
+  .hint { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(20,24,30,0.75); padding: 5px 12px; border-radius: 99px; font-size: 11.5px; color: #c7ceda; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="viewport"></div>
+
+<div class="panel">
+  <h1>GPU 骨骼纹理 (BAT) + 画质分级</h1>
+  <div class="sub" id="status-text">初始化中…</div>
+
+  <div class="group">
+    <span class="label">画质预设（实时生效，共用同一套资产）</span>
+    <div class="btn-row" id="preset-buttons"></div>
+    <div class="desc" id="preset-desc"></div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="auto-drs" checked> 动态稳帧保护（&lt;45 FPS 自动降档救帧）</label>
+    </div>
+  </div>
+
+  <div class="group">
+    <span class="label">千人压测与动作控制</span>
+    <div class="row">
+      <span>同屏人数</span>
+      <select id="unit-count">
+        <option value="4">4 人（四将近景特写）</option>
+        <option value="100">100 人（常规遭遇战）</option>
+        <option value="400" selected>400 人（中型会战）</option>
+        <option value="700">700 人（大型会战）</option>
+        <option value="1000">1,000 人（千人演武满编）</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>共享骨架动作</span>
+      <select id="clip-mode">
+        <option value="mixed" selected>混战随机（walk/right/guard/idle）</option>
+        <option value="walk">全军行进（walk）</option>
+        <option value="right">全军挥斩（right）</option>
+        <option value="guard_right">全军格挡（guard_right）</option>
+        <option value="ride_legs">骑乘坐姿（ride_legs）</option>
+        <option value="idle">待机呼吸（idle）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="upper-lower" checked> GPU 上下身混合（边跑边挥砍/格挡）</label>
+    </div>
+  </div>
+
+  <div class="group">
+    <span class="label">快捷视角</span>
+    <div class="btn-row">
+      <button id="cam-hero">四将特写</button>
+      <button id="cam-battle">第三人称</button>
+      <button id="cam-overview">俯瞰千人</button>
+    </div>
+  </div>
+</div>
+
+<div class="metrics">
+  <h2>实时性能与 BAT 统计</h2>
+  <div class="kv"><span>实时帧率</span><strong id="m-fps">--</strong></div>
+  <div class="kv"><span>Draw Call</span><strong id="m-calls">--</strong></div>
+  <div class="kv"><span>当前三角面</span><strong id="m-tris">--</strong></div>
+  <div class="kv"><span>LOD 分配</span><strong id="m-lods">--</strong></div>
+  <div class="kv"><span>BAT 蒙皮 / 纹理</span><strong id="m-bones">--</strong></div>
+  <div class="kv"><span>渲染与阴影</span><strong id="m-render">--</strong></div>
+  <div class="gpu" id="gpu-name">检测显卡中…</div>
+</div>
+
+<div class="hint">左键拖动旋转 · 右键平移 · 滚轮缩放（前排四将固定 P0 高模，后排随距离/人数帽自动切 LOD1）</div>
+<script type="module" src="/src/bat/demo.ts"></script>
+</body>
+</html>

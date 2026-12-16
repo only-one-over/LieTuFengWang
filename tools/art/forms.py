@@ -167,6 +167,7 @@ def horse(lod, length=1):
     b('trim',0,1.212,.04,.93,.054,1.16,8)
     b('mane',0,1.55,.04,.77,.2,.85,8)
     f.layer='body'
+    f.bind('saddleSocket',(0,1.62,.04))
     f.bind('neck',(0,1.31,-.63))
     f.rings('leather',[(0,1.07,-.72,.59,.56),(0,1.66,-.82,.58,.66),(0,2.21,-1.077,.366,.346)])
     b('mane',0,1.867,-.53,.199,.78,.17,6,1,-.324)
@@ -326,6 +327,8 @@ def wearable(src,slot,item):
                 f.weights.append(src.weights[i])
         f.faces.append([indices[i] for i in face])
     f.trace_vertex=indices.get(src.trace_vertex,-1)
+    if f.trace_vertex>=0:
+        f.sections=[[indices[i+j] for j in range(4)] for i in range(src.trace_vertex-8,src.trace_vertex+1,4)]
     if item in ('saddle','pannier'):
         for s in (-1,1):
             if item=='pannier':
@@ -355,4 +358,3 @@ def wearable(src,slot,item):
         f.block('red',0,.85,.51,.91,.83,.085,4,.79,-.17)
         f.block('trim',0,.475,.53,.94,.062,.12)
     return f
-

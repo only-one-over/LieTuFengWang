@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiverMarch · 共享骨架 + 三将皮肤预览</title>
+<style>
+  :root { --bg:#1d2027; --card:#262a33; --border:#383e4b; --ink:#e8e4da; --muted:#a4a8b3; --gold:#e5b04a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px 3vw 56px; background:var(--bg); color:var(--ink); font:15px/1.6 system-ui,-apple-system,sans-serif; }
+  .wrap { max-width:1280px; margin:0 auto; }
+  header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:16px; }
+  h1 { margin:0; font:600 24px Georgia,serif; color:#f4efe4; }
+  .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+  nav { display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  nav a, .btn { color:var(--gold); text-decoration:none; border:1px solid var(--border); padding:6px 12px; border-radius:6px; background:var(--card); }
+  nav a:hover { border-color:var(--gold); }
+  label.toggle { display:inline-flex; align-items:center; gap:6px; color:var(--ink); cursor:pointer; }
+  section { margin-top:24px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 10px; font-size:16px; color:var(--gold); font-weight:600; }
+  p.cap { margin:0 0 12px; color:var(--muted); font-size:13px; }
+  img { display:block; width:100%; height:auto; border-radius:6px; background:#2f343e; }
+  body.sil img { filter:brightness(0); }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; }
+  td a { color:var(--gold); text-decoration:none; margin-right:10px; }
+  td a:hover { text-decoration:underline; }
+  .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; background:#313744; color:#c8d0de; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>RiverMarch · 共享骨架 + 三套将领皮肤原型</h1>
+      <div class="sub">1 套 27 骨标准人形骨架（含 5 段动画 + 武器/背部挂点）驱动韩朔、沈衡、陆青蘅 3 套独立皮肤</div>
+    </div>
+    <nav>
+      <label class="toggle"><input type="checkbox" onchange="document.body.classList.toggle('sil',this.checked)"> 剪影检查</label>
+      <a href="shared_rig.glb" download>下载共享骨架 GLB (65 KB)</a>
+      <a href="rigged_generals.blend" download>下载 Blender 源文件 ↗</a>
+    </nav>
+  </header>
+
+  <section>
+    <h2>1. 正面对比：1 套共享骨架 + 3 套不同体型/轮廓皮肤</h2>
+    <p class="cap">最左为同一套 27 骨共享骨架（红点关节、青色次级披风/冠缨骨、金色武器/背部挂点），右侧依次为韩朔（魁梧重甲）、沈衡（挺拔统帅）、陆青蘅（纤细女弓将）。</p>
+    <img src="lineup_front.png" alt="正面对比图">
+  </section>
+
+  <section>
+    <h2>2. 背面视角（第三人称战场/街市主视角）</h2>
+    <p class="cap">强化了背面轮廓识别度：陆青蘅高马尾+青丝飘带+斜背羽箭箭囊，沈衡赤红宽摆披风+层叠方肩甲，韩朔狼毛肩披+分层后背兽皮。</p>
+    <img src="lineup_back.png" alt="背面对比图">
+  </section>
+
+  <section>
+    <h2>3. 骨皮分离验证：同一套骨架动画驱动 3 位将领</h2>
+    <p class="cap">依次为：韩朔（右向挥斩 slash_right）、沈衡（架刃格挡 guard）、陆青蘅（大步疾行 walk）、韩朔（骑乘坐姿 ride_idle），兵器随手部挂点自然联动。</p>
+    <img src="action_poses.png" alt="动作验证图">
+  </section>
+
+  <section>
+    <h2>4. 资产规格与体积统计（对比当前 20.75 MB 的 VAT 模型库）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>资产</th>
+          <th>定位</th>
+          <th>三角面（含武器）</th>
+          <th>仅皮肤 GLB</th>
+          <th>含动画 GLB</th>
+          <th>下载</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>RiverMarch_Rig</strong></td>
+          <td><span class="tag">共享骨架 · 27 骨 · 5 动作</span></td>
+          <td>—</td>
+          <td>—</td>
+          <td>65.4 KB</td>
+          <td><a href="shared_rig.glb" download>shared_rig.glb</a></td>
+        </tr>
+        <tr>
+          <td><strong>韩朔 (HanShuo)</strong></td>
+          <td><span class="tag">魁梧重骑 · 狼皮铁甲 + 环首重刀</span></td>
+          <td>5,136 + 124</td>
+          <td>382.1 KB</td>
+          <td>440.2 KB</td>
+          <td><a href="HanShuo_skin.glb" download>仅皮肤</a><a href="HanShuo.glb" download>完整预览</a></td>
+        </tr>
+        <tr>
+          <td><strong>沈衡 (ShenHeng)</strong></td>
+          <td><span class="tag">中军统帅 · 青玉铜甲 + 汉剑</span></td>
+          <td>4,020 + 124</td>
+          <td>328.1 KB</td>
+          <td>386.1 KB</td>
+          <td><a href="ShenHeng_skin.glb" download>仅皮肤</a><a href="ShenHeng.glb" download>完整预览</a></td>
+        </tr>
+        <tr>
+          <td><strong>陆青蘅 (LuQingheng)</strong></td>
+          <td><span class="tag">纤细女将 · 靛青战裙 + 反曲弓/箭囊</span></td>
+          <td>3,796 + 264</td>
+          <td>277.8 KB</td>
+          <td>335.9 KB</td>
+          <td><a href="LuQingheng_skin.glb" download>仅皮肤</a><a href="LuQingheng.glb" download>完整预览</a></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>RiverMarch · 轮廓对照</title>
+<style>
+body{margin:4vw auto;width:90%;max-width:1050px;background:#eee9db;color:#292824;text-align:center;font:16px system-ui}
+img{display:block;margin:16px auto;max-width:100%}main{display:flex;flex-wrap:wrap;justify-content:space-evenly;align-items:center}section{filter:brightness(0)}label{cursor:pointer}input:checked~main section{filter:none}small{font-size:14px;letter-spacing:.12em}
+</style>
+<h2>RiverMarch　·　将领轮廓对照</h2>
+<small>韩朔　　　　　沈衡　　　　　陆青蘅</small>
+<img src="lineup.png" width="860" alt="韩朔、沈衡、陆青蘅正面设定">
+<input type="checkbox" id="color"><label for="color">小尺寸显示原色</label>
+<main><div><section><img src="lineup.png" height="160"></section>160 px</div>
+<div><section><img src="lineup.png" height="80"></section>80 px</div>
+<div><section><img src="lineup.png" height="40"></section>40 px</div></main>
+<h3>低模 · 正面与背面</h3>
+<main id="models"></main>
+<script>
+for(const size of [160,80,40]){
+ const item=document.createElement('div')
+ for(const side of ['front','back']){
+ const row=document.createElement('section')
+ const image=new Image()
+ image.src='../output/generals/'+side+'.png'
+ image.height=size
+ row.append(image)
+ item.append(row)
+ }
+ item.append(size+' px')
+ document.querySelector('#models').append(item)
+}
+</script>
+</html>
+

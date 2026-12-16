@@ -432,7 +432,7 @@ export default class WorldMapScene extends Phaser.Scene {
 
   private spar() {
     this.modal('校场切磋 · 四向格挡',
-      '步战一对一，不计入战役损失。教头依次从左、右、上、下出手。\n右键或空格格挡，默认辅助选向。G 切换手动，中键锁定。\n金色提示时起防可精准格挡，成功后直接点左键反击。\n轻点左键出手，连点交替挥击。按住划动可选向，松开出手。');
+      '步战一对一，不计入战役损失。教头会预判重复方向，趁落空抢攻。\n右键或空格格挡，默认辅助选向。G 切换手动，中键锁定。\n金色提示时起防，成功后左键反击。久防耗体力。\n按住左键变向或蓄力破防。按 P 查看操作。');
     this.button('与教头切磋',()=>{
       this.panel.close();
       this.scene.start('battle',{muster:true,formation:'line',enemy:{

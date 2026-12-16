@@ -2,7 +2,7 @@ import type { Maneuver } from './cavalry';
 import { edge } from './fields';
 import type { Fighter, Point } from './combat';
 import type { Siege } from './siege';
-import { opposite } from './exchange';
+import { directions, opposite, type Direction } from './exchange';
 
 export type Intent = Maneuver|'列阵'|'归队'|'接敌'|'格挡'|'侧进'|'脱离'|'拉距'|'远攻'|'争旗'|'溃逃';
 export class Brain {
@@ -46,6 +46,44 @@ export function choose(u:Fighter, nearby:number[], live:Fighter[], siege?:Siege)
   return best;
 }
 
+// Commit to one read per windup. The player can change direction after the tell.
+export function duelGuard(u:Fighter,h:Fighter,d:number,tutor:boolean) {
+  const b=u.brain,m=h.motion;
+  if(u.motion.guarding && b.read===h) {
+    if(b.defend>0) return true;
+    if(b.sequence===m.sequence && u.motion.guardAge<1.04 && d<3 &&
+       (m.stage==='windup' || m.stage==='active')) return true;
+  }
+  if(d>3 || m.stage!=='windup' || m.riposte || u.stamina<14 || b.sequence===m.sequence && b.read===h) return false;
+  const facing=(h.x-u.x)*Math.sin(u.yaw)-(h.z-u.z)*Math.cos(u.yaw);
+  if(facing<.4*d) return false;
+  const repeated=m.lastStrike && m.lastStrike===m.priorStrike;
+  const delay=repeated?.055:tutor?.115:.14+(b.id%4)*.016;
+  if(m.elapsed<delay) return false;
+  b.read=h;
+  b.sequence=m.sequence;
+  const read=repeated?m.lastStrike:m.dir;
+  const roll=(u.motion.sequence*17+m.sequence*43+b.id*23)%100;
+  if(!read || (!repeated && roll>=(tutor?58:u.heavy?61:38) && m.dir!==m.lastStrike)) return false;
+  u.motion.guard(opposite[read]);
+  b.defend=.48;
+  u.cooldown=Math.max(u.cooldown,.57);
+  return true;
+}
+
+export function duelAttack(u:Fighter,h:Fighter,tutor:boolean) {
+  const m=u.motion, target=h.motion;
+  const opening=target.stage==='recover' && !target.contact || target.stage==='stagger';
+  const pressure=target.guarding && target.guardAge>.32;
+  const seed=m.sequence*7+u.brain.id+h.motion.sequence*3;
+  let dir:Direction=directions[seed%4];
+  if(pressure && dir===opposite[target.dir]) dir=directions[(seed+1)%4];
+  const seconds=pressure?.76:opening?.28:tutor?[.42,.56,.67,.49][seed%4]:.32+.04*(seed%4);
+  m.prepare(dir,seconds*m.weapon.speed/m.weapon.windup);
+  if(pressure && !m.riposte) m.charge=1;
+  u.cooldown=m.duration+m.weapon.active+m.weapon.recovery+(tutor?.43:.35);
+}
+
 export function react(u:Fighter,t:Fighter,d:number) {
   const b=u.brain, m=t.motion;
   if(b.defend>0 && u.motion.guarding && b.read===t) return true;
@@ -78,7 +116,8 @@ export function faceToward(u:Fighter,goal:Point,dt:number) {
   const angle=Math.atan2(goal.x-u.x,u.z-goal.z)-u.yaw;
   const limit=dt*(u.mounted?5.8:10);
   const delta=Math.atan2(Math.sin(angle),Math.cos(angle));
-  u.yaw+=Math.max(-limit,Math.min(limit,delta));
+  if(u.mounted) u.mount.move(u,0,delta*2,dt);
+  else u.yaw+=Math.max(-limit,Math.min(limit,delta));
   return Math.abs(delta)<=limit+.24;
 }
 
@@ -98,5 +137,5 @@ export function steer(u:Fighter,goal:Point,speed:number,dt:number,watch?:Fighter
   u.x+=dx*step/gap;
   u.z+=dz*step/gap;
   u.moving=true;
-  u.phase+=step*(u.mounted?1.5:2.7);
+
 }

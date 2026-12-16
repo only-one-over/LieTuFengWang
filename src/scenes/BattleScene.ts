@@ -12,7 +12,7 @@ export default class BattleScene extends Phaser.Scene {
   private view!: BattleView;
   private keys = new Set<string>();
   private attack = false;
-  private freeze = 0;
+  private endDelay = 0;
   private ending?: Result;
   private muster = false;
   private finished = false;
@@ -35,13 +35,13 @@ export default class BattleScene extends Phaser.Scene {
         : roster(209,60,110,{guard:30,runner:10,cataphract:10,sharpshooter:20,tiger:10,scout:10,vanguard:10,sentinel:10,ranger:10});
     }
     this.ending=undefined;
-    this.freeze=0;
+    this.endDelay=0;
     this.finished = false;
     this.paused = false;
     this.attack = false;
     this.keys.clear();
     try {
-      this.view = new BattleView(terrain);
+      this.view = new BattleView(terrain, c.player.name);
     } catch (error) {
       this.finished = true;
       console.error(error);
@@ -52,6 +52,7 @@ export default class BattleScene extends Phaser.Scene {
     c.mode = 'battle';
     c.paused = false;
     this.combat = new Combat(c, enemy, formation,terrain);
+    this.combat.reduced=this.view.duel.reduced;
     this.scene.setVisible(false, 'hud');
     const events = new AbortController();
     const opts = { signal: events.signal };
@@ -63,6 +64,7 @@ export default class BattleScene extends Phaser.Scene {
     let dx=0,dy=0,chosen=false;
     const release = () => {
       this.view.cancelDrag();
+      this.view.looking=false;
       this.view.menu=undefined;
       this.combat.releaseInput();
       dx=dy=0;chosen=false;
@@ -71,7 +73,14 @@ export default class BattleScene extends Phaser.Scene {
     };
     window.addEventListener('keydown', event => {
       if (event.repeat || this.finished || this.ending) return;
+      if(event.code==='KeyU') {this.view.duel.hidden=!this.view.duel.hidden;return;}
+      if(!this.paused && !this.view.overhead && event.code==='AltLeft') {
+        event.preventDefault();
+        this.view.looking=true;
+        return;
+      }
       if (event.code === 'KeyN') { toggleSound(); return; }
+      if (event.code === 'KeyO') { this.view.cycleQuality(); return; }
       if (event.code === 'Escape') {
         if(this.view.menu) {release();return;}
         return this.finish('撤军');
@@ -90,7 +99,7 @@ export default class BattleScene extends Phaser.Scene {
       }
       if(event.code==='KeyH') {
         this.view.duel.reduced=!this.view.duel.reduced;
-        this.freeze=0;
+        this.combat.reduced=this.view.duel.reduced;
         return;
       }
       if(event.code==='KeyV' && !this.paused && !this.combat.sparring) {
@@ -150,7 +159,10 @@ export default class BattleScene extends Phaser.Scene {
       if (event.code === 'Digit2') this.combat.order('follow');
       if (event.code === 'Digit3') this.combat.order('hold');
     },opts);
-    window.addEventListener('keyup', event => this.keys.delete(event.code),opts);
+    window.addEventListener('keyup',event=>{
+      this.keys.delete(event.code);
+      if(event.code==='AltLeft') this.view.looking=false;
+    },opts);
     window.addEventListener('blur', () => { release(); this.paused = true; },opts);
     window.addEventListener('contextmenu', event => event.preventDefault(),opts);
     window.addEventListener('mousedown', event => {
@@ -186,6 +198,16 @@ export default class BattleScene extends Phaser.Scene {
     window.addEventListener('mousemove', event => {
       if(this.paused || this.ending || this.view.menu) return;
       if(this.view.overhead) return this.view.dragTo(event.clientX,event.clientY);
+      if(this.view.looking) {
+        this.view.orbit+=event.movementX*.006;
+        this.view.pitch=Phaser.Math.Clamp(this.view.pitch+event.movementY*.004,.08,.95);
+        return;
+      }
+      if(this.combat.hero.mounted && !this.attack && !this.keys.has('Space') && !event.buttons) {
+        this.combat.turn(event.movementX*.005);
+        this.view.pitch=Phaser.Math.Clamp(this.view.pitch+event.movementY*.003,.08,.95);
+        return;
+      }
       if(!(event.buttons & 2) || this.attack) {
         if(!this.attack && !this.keys.has('Space')) return;
         dx+=event.movementX;
@@ -215,28 +237,27 @@ export default class BattleScene extends Phaser.Scene {
     const dt = Math.min(delta/1000,.066);
     const c = this.combat;
     if(this.ending) {
-      this.freeze-=dt;
-      if(this.freeze<=0) return this.finish(this.ending);
+      c.ageFalls(dt);
+      this.endDelay-=dt;
+      if(this.endDelay<=0) return this.finish(this.ending);
       this.view.render(c,dt,false);
       return;
     }
     if (!this.paused) {
       const opened = c.siege?.open;
-      const step=Math.max(0,dt-this.freeze)*(this.view.menu?.3:1);
-      this.freeze=Math.max(0,this.freeze-dt);
+      const step=dt*(this.view.menu?.3:1);
+
       if(step>0) {
         c.turn((Number(this.keys.has('KeyE'))-Number(this.keys.has('KeyQ')))*2.3*step);
         c.step(step,this.keys,this.attack);
-        for(const e of c.effects) {
-          const pause=this.view.duel.accept(e);
-          if(!this.view.overhead) this.freeze=Math.max(this.freeze,pause);
-        }
+        this.view.footfalls.accept(c,this.view.duel.reduced||this.view.overhead);
+        for(const e of c.effects) this.view.duel.accept(e);
         c.effects.length=0;
       }
       if (!opened && c.siege?.open) signal('breach');
       if(!c.hero.hp || c.victory) {
         this.ending=c.hero.hp?'胜利':'败退';
-        this.freeze=.38;
+        this.endDelay=.95;
       }
     }
     this.view.render(c,this.paused ? 0 : dt,this.paused);

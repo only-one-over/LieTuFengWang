@@ -1,0 +1,14 @@
+{
+  "HanShuo_AI_15k_2k_JPEG": {
+    "vertices": 7490,
+    "triangles": 15000,
+    "skinned_glb_mb": 3.13,
+    "if_baked_as_172f_vat_json_mb": 9.83
+  },
+  "HanShuo_AI_8k_1k_JPEG": {
+    "vertices": 3990,
+    "triangles": 8000,
+    "skinned_glb_mb": 1.63,
+    "if_baked_as_172f_vat_json_mb": 5.24
+  }
+}

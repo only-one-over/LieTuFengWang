@@ -66,7 +66,7 @@ export default class TownScene extends Phaser.Scene {
     root.append(...this.labels,bar,nav,this.panel);
     document.body.append(root);
     try {
-      this.view=new TownView(root,city);
+      this.view=new TownView(root,city,this.c.player.name);
     } catch(error) {
       console.error(error);
       this.hint.textContent='三维画面不可用，可直接选择地点';

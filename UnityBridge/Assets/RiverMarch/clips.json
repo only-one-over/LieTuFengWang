@@ -1,0 +1,252 @@
+{
+  "walk": {
+    "start": 0,
+    "count": 12,
+    "duration": 0.64,
+    "loop": true,
+    "contact": [],
+    "startFrame": 0,
+    "frameCount": 12,
+    "contactWindow": [],
+    "footContactEvents": [
+      0,
+      0.75,
+      0.5,
+      0.25
+    ],
+    "blendProfile": 0.14
+  },
+  "idle": {
+    "start": 12,
+    "count": 9,
+    "duration": 2.1,
+    "loop": true,
+    "contact": [],
+    "startFrame": 12,
+    "frameCount": 9,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.14
+  },
+  "charge": {
+    "start": 21,
+    "count": 10,
+    "duration": 0.46,
+    "loop": true,
+    "contact": [],
+    "startFrame": 21,
+    "frameCount": 10,
+    "contactWindow": [],
+    "footContactEvents": [
+      0.48,
+      0,
+      0.36,
+      0.12
+    ],
+    "blendProfile": 0.14
+  },
+  "fall": {
+    "start": 31,
+    "count": 15,
+    "duration": 0.86,
+    "loop": false,
+    "contact": [],
+    "startFrame": 31,
+    "frameCount": 15,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "right": {
+    "start": 46,
+    "count": 15,
+    "duration": 0.62,
+    "loop": false,
+    "contact": [
+      0.33,
+      0.67
+    ],
+    "startFrame": 46,
+    "frameCount": 15,
+    "contactWindow": [
+      0.33,
+      0.67
+    ],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "guard_right": {
+    "start": 61,
+    "count": 5,
+    "duration": 0.12,
+    "loop": false,
+    "contact": [],
+    "startFrame": 61,
+    "frameCount": 5,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "hit_right": {
+    "start": 66,
+    "count": 7,
+    "duration": 0.24,
+    "loop": false,
+    "contact": [],
+    "startFrame": 66,
+    "frameCount": 7,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "left": {
+    "start": 73,
+    "count": 15,
+    "duration": 0.62,
+    "loop": false,
+    "contact": [
+      0.33,
+      0.67
+    ],
+    "startFrame": 73,
+    "frameCount": 15,
+    "contactWindow": [
+      0.33,
+      0.67
+    ],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "guard_left": {
+    "start": 88,
+    "count": 5,
+    "duration": 0.12,
+    "loop": false,
+    "contact": [],
+    "startFrame": 88,
+    "frameCount": 5,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "hit_left": {
+    "start": 93,
+    "count": 7,
+    "duration": 0.24,
+    "loop": false,
+    "contact": [],
+    "startFrame": 93,
+    "frameCount": 7,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "up": {
+    "start": 100,
+    "count": 17,
+    "duration": 0.78,
+    "loop": false,
+    "contact": [
+      0.33,
+      0.67
+    ],
+    "startFrame": 100,
+    "frameCount": 17,
+    "contactWindow": [
+      0.33,
+      0.67
+    ],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "guard_up": {
+    "start": 117,
+    "count": 5,
+    "duration": 0.12,
+    "loop": false,
+    "contact": [],
+    "startFrame": 117,
+    "frameCount": 5,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "hit_up": {
+    "start": 122,
+    "count": 7,
+    "duration": 0.24,
+    "loop": false,
+    "contact": [],
+    "startFrame": 122,
+    "frameCount": 7,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "down": {
+    "start": 129,
+    "count": 15,
+    "duration": 0.62,
+    "loop": false,
+    "contact": [
+      0.33,
+      0.67
+    ],
+    "startFrame": 129,
+    "frameCount": 15,
+    "contactWindow": [
+      0.33,
+      0.67
+    ],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "guard_down": {
+    "start": 144,
+    "count": 5,
+    "duration": 0.12,
+    "loop": false,
+    "contact": [],
+    "startFrame": 144,
+    "frameCount": 5,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "hit_down": {
+    "start": 149,
+    "count": 7,
+    "duration": 0.24,
+    "loop": false,
+    "contact": [],
+    "startFrame": 149,
+    "frameCount": 7,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "rebound": {
+    "start": 156,
+    "count": 6,
+    "duration": 0.18,
+    "loop": false,
+    "contact": [],
+    "startFrame": 156,
+    "frameCount": 6,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  },
+  "break": {
+    "start": 162,
+    "count": 10,
+    "duration": 0.62,
+    "loop": false,
+    "contact": [],
+    "startFrame": 162,
+    "frameCount": 10,
+    "contactWindow": [],
+    "footContactEvents": [],
+    "blendProfile": 0.085
+  }
+}

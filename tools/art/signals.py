@@ -48,3 +48,19 @@ write('swish',[(0,air,197)])
 write('impact',[(0,thud,103),(.018,thud,61)])
 write('parry',[(0,thud,170),(0,chime,896),(.05,chime,1344)])
 write('fracture',[(0,thud,121),(.037,thud,82),(.091,thud,49)])
+
+def tap(t,f):
+    return (.68*sin(2*pi*f*t)+.4*rng.uniform(-1,1))*exp(-t*49)
+
+def wind(t,f):
+    return .33*rng.uniform(-1,1)*(.7+.3*sin(2*pi*t/1.35))
+
+write('cloth',[(0,thud,73),(.025,tap,155)])
+write('hide',[(0,drum,92),(.019,tap,246)])
+write('plates',[(0,tap,312),(.021,chime,571),(.06,tap,760)])
+write('armor',[(0,drum,89),(.007,chime,322),(.034,chime,458)])
+write('shield',[(0,thud,131),(.009,tap,366),(.042,tap,195)])
+write('iron',[(0,drum,107),(0,chime,725),(.02,chime,463)])
+write('wind',[(0,wind,0)])
+for surface,f in [('grass',68),('earth',112),('stone',307),('planks',182),('water',47)]:
+    write(surface,[(0,tap,f),(.027,tap,f*.72)]+([(.038,air,170)] if surface=='water' else []))
