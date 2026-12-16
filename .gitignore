@@ -1,16 +1,71 @@
-node_modules/
-dist/
-references/
-.DS_Store
-*.log
+# Unity generated folders
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+
+# Memory captures & recordings
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Visual Studio / Rider / IDE
+.vs/
+.vscode/
+.idea/
+.gradle/
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity3D generated meta / crash / build outputs
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+
+# RiverMarch local verification artifacts & raw unclamped CC0 backups
+/RawCC0/
+/unity_setup.log
+/unity_coldboot.log
+/verify_*.png
+/Artifacts/
+/Backup/BeforeLayout-*/
+/unity_playmode.log
+/playmode_results.xml
+
+# Local production inputs and motion-baked models (retain Unity GUID metadata)
+/Tools/MocapRaw/
+/Tools/GeneralsV2_Work/
+/Assets/Art/Generals/*/*.fbx
+/Backup/
+/UpgradeLog.htm
+/*.slnx
+*.keystore
+*.jks
 .env
 .env.*
 
-.asset-env/
-*.blend1
-__pycache__/
-
-# Local development tools and historical bundles
-/.agents/
-/RiverMarch-*.zip
-*.pyc
+# OS files
+.DS_Store
+Thumbs.db

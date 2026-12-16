@@ -1,0 +1,133 @@
+{
+    "numBones": 27,
+    "numFrames": 208,
+    "fps": 24.0,
+    "clips": [
+        {
+            "name": "walk",
+            "start": 0,
+            "count": 12,
+            "loop": true
+        },
+        {
+            "name": "idle",
+            "start": 12,
+            "count": 9,
+            "loop": true
+        },
+        {
+            "name": "charge",
+            "start": 21,
+            "count": 10,
+            "loop": true
+        },
+        {
+            "name": "fall",
+            "start": 31,
+            "count": 15,
+            "loop": false
+        },
+        {
+            "name": "right",
+            "start": 46,
+            "count": 15,
+            "loop": false
+        },
+        {
+            "name": "guard_right",
+            "start": 61,
+            "count": 5,
+            "loop": false
+        },
+        {
+            "name": "hit_right",
+            "start": 66,
+            "count": 7,
+            "loop": false
+        },
+        {
+            "name": "left",
+            "start": 73,
+            "count": 15,
+            "loop": false
+        },
+        {
+            "name": "guard_left",
+            "start": 88,
+            "count": 5,
+            "loop": false
+        },
+        {
+            "name": "hit_left",
+            "start": 93,
+            "count": 7,
+            "loop": false
+        },
+        {
+            "name": "up",
+            "start": 100,
+            "count": 17,
+            "loop": false
+        },
+        {
+            "name": "guard_up",
+            "start": 117,
+            "count": 5,
+            "loop": false
+        },
+        {
+            "name": "hit_up",
+            "start": 122,
+            "count": 7,
+            "loop": false
+        },
+        {
+            "name": "down",
+            "start": 129,
+            "count": 15,
+            "loop": false
+        },
+        {
+            "name": "guard_down",
+            "start": 144,
+            "count": 5,
+            "loop": false
+        },
+        {
+            "name": "hit_down",
+            "start": 149,
+            "count": 7,
+            "loop": false
+        },
+        {
+            "name": "rebound",
+            "start": 156,
+            "count": 6,
+            "loop": false
+        },
+        {
+            "name": "break",
+            "start": 162,
+            "count": 10,
+            "loop": false
+        },
+        {
+            "name": "ride_legs",
+            "start": 172,
+            "count": 12,
+            "loop": true
+        },
+        {
+            "name": "bow_draw",
+            "start": 184,
+            "count": 12,
+            "loop": false
+        },
+        {
+            "name": "spear_thrust",
+            "start": 196,
+            "count": 12,
+            "loop": false
+        }
+    ]
+}

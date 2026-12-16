@@ -1,0 +1,4 @@
+interface:
+  display_name: "RiverMarch Mobile Router"
+  short_description: "Select focused skills for RiverMarch mobile Unity work"
+  default_prompt: "Use $router to choose the smallest useful skill set for this game-development task."

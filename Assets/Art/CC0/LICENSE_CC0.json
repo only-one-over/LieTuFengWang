@@ -1,0 +1,42 @@
+{
+  "license": "CC0 1.0 Public Domain (https://polyhaven.com)",
+  "assets": {
+    "sky": {
+      "id": "autumn_field_puresky",
+      "res": "2k",
+      "fmt": "hdr"
+    },
+    "dirt_road": {
+      "id": "brown_mud_dry",
+      "res": "1k"
+    },
+    "steppe_grass": {
+      "id": "aerial_grass_rock",
+      "res": "1k"
+    },
+    "cliff_rock": {
+      "id": "cliff_side",
+      "res": "1k"
+    },
+    "river_pebbles": {
+      "id": "river_small_rocks",
+      "res": "1k"
+    },
+    "pine_bark": {
+      "id": "bark_brown_02",
+      "res": "1k"
+    },
+    "timber_wood": {
+      "id": "weathered_brown_planks",
+      "res": "1k"
+    },
+    "roof_tiles": {
+      "id": "clay_roof_tiles",
+      "res": "1k"
+    },
+    "tent_canvas": {
+      "id": "dirty_carpet",
+      "res": "1k"
+    }
+  }
+}

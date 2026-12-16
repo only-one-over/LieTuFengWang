@@ -1,0 +1,20 @@
+{
+    "name": "RiverMarch.Runtime",
+    "rootNamespace": "RiverMarch",
+    "references": [
+        "Unity.InputSystem",
+        "Unity.InputSystem.UI",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

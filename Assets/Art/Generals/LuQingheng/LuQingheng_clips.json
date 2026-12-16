@@ -1,0 +1,227 @@
+{
+  "general": "LuQingheng",
+  "fps": 30,
+  "totalFrames": 570,
+  "clips": [
+    {
+      "name": "walk",
+      "first": 0,
+      "last": 23,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.7667,
+      "peakNorm": 0.37
+    },
+    {
+      "name": "idle",
+      "first": 25,
+      "last": 64,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 1.3,
+      "peakNorm": 0.423
+    },
+    {
+      "name": "charge",
+      "first": 66,
+      "last": 83,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.5667,
+      "peakNorm": 0.794
+    },
+    {
+      "name": "fall",
+      "first": 85,
+      "last": 126,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 1.3667,
+      "peakNorm": 0.841
+    },
+    {
+      "name": "right",
+      "first": 128,
+      "last": 147,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.6333,
+      "peakNorm": 0.395
+    },
+    {
+      "name": "guard_right",
+      "first": 149,
+      "last": 176,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.944
+    },
+    {
+      "name": "hit_right",
+      "first": 178,
+      "last": 195,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.5667,
+      "peakNorm": 0.088
+    },
+    {
+      "name": "left",
+      "first": 197,
+      "last": 220,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.7667,
+      "peakNorm": 0.5
+    },
+    {
+      "name": "guard_left",
+      "first": 222,
+      "last": 249,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.944
+    },
+    {
+      "name": "hit_left",
+      "first": 251,
+      "last": 270,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.6333,
+      "peakNorm": 0.079
+    },
+    {
+      "name": "up",
+      "first": 272,
+      "last": 293,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.7,
+      "peakNorm": 0.405
+    },
+    {
+      "name": "guard_up",
+      "first": 295,
+      "last": 322,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.944
+    },
+    {
+      "name": "hit_up",
+      "first": 324,
+      "last": 339,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.5,
+      "peakNorm": 0.433
+    },
+    {
+      "name": "down",
+      "first": 341,
+      "last": 362,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.7,
+      "peakNorm": 0.405
+    },
+    {
+      "name": "guard_down",
+      "first": 364,
+      "last": 391,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.944
+    },
+    {
+      "name": "hit_down",
+      "first": 393,
+      "last": 412,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.6333,
+      "peakNorm": 0.079
+    },
+    {
+      "name": "rebound",
+      "first": 414,
+      "last": 431,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.5667,
+      "peakNorm": 0.441
+    },
+    {
+      "name": "break",
+      "first": 433,
+      "last": 454,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.7,
+      "peakNorm": 0.024
+    },
+    {
+      "name": "ride_legs",
+      "first": 456,
+      "last": 487,
+      "loop": true,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 1.0333,
+      "peakNorm": 0.435
+    },
+    {
+      "name": "bow_draw",
+      "first": 489,
+      "last": 516,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.5
+    },
+    {
+      "name": "heavy",
+      "first": 518,
+      "last": 545,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.0,
+      "lengthSec": 0.9,
+      "peakNorm": 0.5
+    },
+    {
+      "name": "dash",
+      "first": 547,
+      "last": 568,
+      "loop": false,
+      "fps": 30,
+      "speed": 1.35,
+      "lengthSec": 0.7,
+      "peakNorm": 0.452
+    }
+  ]
+}
