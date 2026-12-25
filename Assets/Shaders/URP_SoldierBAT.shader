@@ -3,6 +3,10 @@ Shader "RiverMarch/URP_SoldierBAT"
     Properties
     {
         _BaseMap ("Atlas Albedo", 2D) = "white" {}
+        _AllyOutfit ("Ally palette", 2D) = "white" {}
+        _EnemyOutfit ("Enemy palette", 2D) = "white" {}
+        _KitKingdom ("Kingdom equipment", 2D) = "white" {}
+        _KitKnights ("Knights equipment", 2D) = "white" {}
         [Normal] _BumpMap ("Atlas Normal", 2D) = "bump" {}
         _MSAOMap ("Atlas MSAO (R=Metal G=Smooth B=AO)", 2D) = "gray" {}
         _MaskMap ("Atlas Mask (R=Team G=Armor B=Face)", 2D) = "black" {}
@@ -40,6 +44,10 @@ Shader "RiverMarch/URP_SoldierBAT"
             #include "RiverMarchAtmosphere.hlsl"
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_AllyOutfit); SAMPLER(sampler_AllyOutfit);
+            TEXTURE2D(_EnemyOutfit);
+            TEXTURE2D(_KitKingdom);
+            TEXTURE2D(_KitKnights);
             TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
             TEXTURE2D(_MSAOMap); SAMPLER(sampler_MSAOMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
@@ -149,17 +157,41 @@ Shader "RiverMarch/URP_SoldierBAT"
                 float2 ddxUV = ddx(baseUV);
                 float2 ddyUV = ddy(baseUV);
 
-                half4 mask = SAMPLE_TEXTURE2D_GRAD(_MaskMap, sampler_MaskMap, baseUV, ddxUV, ddyUV);
-                float2 sampleUV = baseUV;
-                if (mask.b > 0.5h)
+                half4 mask, msao;
+                half3 alb, nTS;
+                if (baseUV.x > 5.0)
                 {
-                    float fi = floor(clamp(batData.y, 0.0, 3.0));
-                    sampleUV = baseUV + float2(fmod(fi, 2.0), floor(fi * 0.5)) * 0.25;
+                    alb = baseUV.x > 8.0
+                        ? SAMPLE_TEXTURE2D_GRAD(_KitKnights,sampler_AllyOutfit,baseUV-float2(9,0),ddxUV,ddyUV).rgb
+                        : SAMPLE_TEXTURE2D_GRAD(_KitKingdom,sampler_AllyOutfit,baseUV-float2(6,0),ddxUV,ddyUV).rgb;
+                    mask = 0;
+                    msao = half4(0,.12,1,0);
+                    nTS = half3(0,0,1);
                 }
-
-                half3 alb = SAMPLE_TEXTURE2D_GRAD(_BaseMap, sampler_BaseMap, sampleUV, ddxUV, ddyUV).rgb;
-                half4 msao = SAMPLE_TEXTURE2D_GRAD(_MSAOMap, sampler_MSAOMap, sampleUV, ddxUV, ddyUV);
-                half3 nTS = UnpackNormalScale(SAMPLE_TEXTURE2D_GRAD(_BumpMap, sampler_BumpMap, sampleUV, ddxUV, ddyUV), _BumpScale);
+                else if (baseUV.x > 2.0)
+                {
+                    float2 outfitUV = baseUV - float2(3,0);
+                    half ally = UNITY_ACCESS_INSTANCED_PROP(Props, _InstTeamColor).a;
+                    alb = ally > .5h
+                        ? SAMPLE_TEXTURE2D_GRAD(_AllyOutfit,sampler_AllyOutfit,outfitUV,ddxUV,ddyUV).rgb
+                        : SAMPLE_TEXTURE2D_GRAD(_EnemyOutfit,sampler_AllyOutfit,outfitUV,ddxUV,ddyUV).rgb;
+                    mask = 0;
+                    msao = half4(0,.13,1,0);
+                    nTS = half3(0,0,1);
+                }
+                else
+                {
+                    mask = SAMPLE_TEXTURE2D_GRAD(_MaskMap, sampler_MaskMap, baseUV, ddxUV, ddyUV);
+                    float2 sampleUV = baseUV;
+                    if (mask.b > 0.5h)
+                    {
+                        float fi = floor(clamp(batData.y, 0.0, 3.0));
+                        sampleUV = baseUV + float2(fmod(fi, 2.0), floor(fi * 0.5)) * 0.25;
+                    }
+                    alb = SAMPLE_TEXTURE2D_GRAD(_BaseMap, sampler_BaseMap, sampleUV, ddxUV, ddyUV).rgb;
+                    msao = SAMPLE_TEXTURE2D_GRAD(_MSAOMap, sampler_MSAOMap, sampleUV, ddxUV, ddyUV);
+                    nTS = UnpackNormalScale(SAMPLE_TEXTURE2D_GRAD(_BumpMap, sampler_BumpMap, sampleUV, ddxUV, ddyUV), _BumpScale);
+                }
 
                 half metallic = saturate(msao.r);
                 half smoothness = saturate(msao.g);
@@ -206,8 +238,10 @@ Shader "RiverMarch/URP_SoldierBAT"
                 half fres = pow(max(1.0h - saturate(dot(nWS, vWS)), 0.0001h), (half)max(_RimPower, 1.0));
                 col += _RimColor.rgb * (_RimColor.a * fres * saturate(nWS.y * 0.5h + 0.5h) * ao);
 
+                // Pure-white hit-flash emission boost (0.07s sharp decay, FP16-safe)
                 half flash = saturate((half)batData.w);
-                col = lerp(col, half3(1.55h, 1.38h, 1.12h), flash * 0.78h);
+                col = lerp(col, half3(2.35h, 2.35h, 2.35h), flash * 0.86h);
+                col += flash * half3(0.45h, 0.45h, 0.48h) * (0.25h + fres * 0.75h);
 
                 col = min(max(col, half3(0.0h, 0.0h, 0.0h)), half3(12.0h, 12.0h, 12.0h));
                 col = ApplyRiverMarchFog(col, IN.positionWS);

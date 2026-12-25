@@ -1,0 +1,25 @@
+{
+  "models": {
+    "war_drum": {"recipe": "war_drum", "origin": "RiverMarch", "triangles": 1800, "slots": 5},
+    "weapon_rack": {"file": "Assets/Art/Environment/Props/WeaponRack.fbx", "origin": "Tools/build_unity_props_v2.py"},
+    "soldier": {
+      "file": "Assets/Art/Soldiers/Soldier.fbx", "origin": "Tools/build_unity_soldiers.py",
+      "albedo": "Textures/Soldier_Atlas_Albedo.png",
+      "parts": ["Soldier_Body_Heavy_LOD0", "Helmet_Doumou", "Weapon_Spear"]
+    },
+    "ranger": {
+      "file": "Assets/RawAssets/Modular Character Outfits - Fantasy[Standard]/Modular Character Outfits - Fantasy[Standard]/Exports/FBX (Unity)/Outfits/Male_Ranger.fbx",
+      "albedo": "../../../Textures/Ranger/T_Ranger_BaseColor.png",
+      "origin": "https://quaternius.com/", "license": "CC0 1.0", "proof": "../../../License_Standard.txt",
+      "optional": true, "front": "+Y"
+    }
+  },
+  "rigs": {
+    "infantry": {"model": "soldier", "generator": "Tools/build_unity_soldiers.py"},
+    "general": {"generator": "Tools/build_unity_generals_v2.py", "factory": "build_humanoid_rig", "retarget": "Tools/retarget_generals_mocap.py"}
+  },
+  "materials": {
+    "elm": "66382A", "iron": "303849", "bronze": "D89A49", "hide": "E5C289",
+    "wei": "345280", "shu": "39634A", "wu": "A03227"
+  }
+}

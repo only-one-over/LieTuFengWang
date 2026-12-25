@@ -1,10 +1,18 @@
 using System.Collections.Generic;
 using RiverMarch.Battle;
+using RiverMarch.Campaign;
 using RiverMarch.Mobile;
 using UnityEngine;
 
 namespace RiverMarch.Combat
 {
+    public enum BlockResult
+    {
+        None = 0,
+        Blocked = 1,
+        GuardBreak = 2
+    }
+
     public enum SoldierRole
     {
         Infantry,
@@ -84,6 +92,11 @@ namespace RiverMarch.Combat
         private BattleVerticalSlice _battle;
         private Transform[] _generalModels;
         private Animator[] _animators;
+        private ModularHeroAppearance[] _appearances;
+        private ModularHeroAppearance ActiveAppearance => _appearances != null && _activeGeneral >= 0 &&
+            _activeGeneral < _appearances.Length ? _appearances[_activeGeneral] : null;
+        private float _attackClipSeconds;
+        private float _riderAttackSpeed = 1f;
         private Dictionary<string, float>[] _clipLengths;
         private TrailRenderer[] _trails;
         private SecondarySpringBone[] _springBones;
@@ -93,6 +106,17 @@ namespace RiverMarch.Combat
 
         private int _activeGeneral;
         private GeneralStats _stats;
+        private Outfit _outfit = new();
+        private float _outfitHpBonus;
+        private float _outfitMoveMult = 1f;
+        private float _outfitStaminaRegenBonus;
+        private float _outfitHorseMult = 1f;
+        private ArmorTier _heroArmor = ArmorTier.Hide;
+        private float _posture = 96f;
+        private float _maxPosture = 96f;
+        private readonly MountKinematics _mount = new();
+        private WarHorseVisual _horseVisual;
+        private bool _isMounted;
         private float _yaw;
         private float _pitch = 14f;
         private float _hp = 170f;
@@ -115,7 +139,14 @@ namespace RiverMarch.Combat
         private bool _slashArcSpawned;
         private bool _swingSwooshPlayed;
         private bool _swingShockwaveSpawned;
+        private bool _swingHitSoundPlayed;
         private int _swingHitStopTier;
+        private float _localHitStopTimer;
+        private float _savedLocalAnimSpeed = 1f;
+        private bool _hasAttackSnapTarget;
+        private Quaternion _attackSnapTargetRot = Quaternion.identity;
+        private const int MaxConcurrentAttackers = 3;
+        private readonly BattleSoldier[] _attackerSlots = new BattleSoldier[MaxConcurrentAttackers];
         private readonly HashSet<BattleSoldier> _swingHitSet = new();
         private Vector3 _swingForward = Vector3.forward;
         private Vector3 _swingRight = Vector3.right;
@@ -133,22 +164,193 @@ namespace RiverMarch.Combat
         private float _trauma;
         private float _fovKick;
         private Vector3 _camKick;
+        private Vector3 _followPosition;
+        private float _crowdFraming;
         private float _camRoll;
         private float _stepTimer = 0.25f;
+        private float _gallop, _chargeRecovery;
+        private Transform _rider, _hips;
+
+        private void SeatRider()
+        {
+            if (!_isMounted || !_horseVisual || _generalModels == null || _activeGeneral < 0 ||
+                _activeGeneral >= _generalModels.Length || !_generalModels[_activeGeneral])
+            {
+                _horseVisual?.ClearRider();
+                return;
+            }
+            var model = _generalModels[_activeGeneral];
+            if (_rider != model)
+            {
+                _rider = model;
+                _hips = WarHorseVisual.FindRiderHips(_animators[_activeGeneral]);
+            }
+            _horseVisual.BindRider(model, _hips);
+            _horseVisual.AlignRider(model, _hips);
+        }
+
+        private float _hoofTimer = 0.22f;
         private string _currentAnimState = "";
 
         public float Hp01 => _maxHp > 0f ? _hp / _maxHp : 0f;
         public float Stamina01 => _stamina / _maxStamina;
         public int Kills => _kills;
         public bool IsAlive => _hp > 0f;
+        public bool IsAttacking => _attackTimer > 0f;
         public int ComboCount => _comboHits;
         public int MaxCombo => _maxComboHits;
         public int ActiveGeneralIndex => _activeGeneral;
         public bool LastHitWasPerfectParry { get; private set; }
+        public bool ExternalCameraOverride { get; set; }
+        public bool IsMounted => _isMounted;
+        public float HorseEnergy01 => _mount.Energy / 100f;
+        public float MountSpeed => _isMounted ? _mount.Speed : 0f;
+
+        public void SetMountVisual(WarHorseVisual visual)
+        {
+            _horseVisual = visual;
+            if (_horseVisual != null) _horseVisual.gameObject.SetActive(_isMounted);
+        }
+
+        public bool ToggleMount(bool silent = false)
+        {
+            if (!IsAlive || _horseVisual == null || _attackTimer > 0f || _staggerTimer > 0f) return false;
+            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Court) return false;
+            if (_isMounted && Mathf.Abs(_mount.Speed) > 6.5f)
+            {
+                if (!silent) _hud?.ShowBanner("减速后再下马", 1.1f);
+                return false;
+            }
+            SetMounted(!_isMounted, silent);
+            return true;
+        }
+
+        public void SetMounted(bool mounted, bool silent = false)
+        {
+            if (_horseVisual == null) mounted = false;
+            _isMounted = mounted;
+            _currentAnimState = "";
+            ActiveAppearance?.SetRider(mounted);
+            _chargeRecovery = 0f;
+            _mount.Yaw = transform.eulerAngles.y * Mathf.Deg2Rad;
+            _mount.Reset(stop: true);
+            if (_horseVisual != null)
+            {
+                _horseVisual.gameObject.SetActive(mounted);
+                _horseVisual.transform.localPosition = Vector3.zero;
+                _horseVisual.transform.localRotation = Quaternion.identity;
+                if (!mounted) _horseVisual.ClearRider();
+            }
+            SyncActiveGeneralSeat();
+            if (IsAlive && ActiveAppearance)
+            {
+                SetActiveAnimSpeed(1f);
+                PlayAnim(mounted ? MountedGait() : "idle", .08f, true);
+            }
+            if (!silent)
+            {
+                _battle?.Feedback?.EmitDust(transform.position, 10, 1.0f);
+                if (mounted) _battle?.Audio?.PlayHorseMount();
+                else _battle?.Audio?.PlayDash();
+            }
+        }
+
+        private void SyncActiveGeneralSeat()
+        {
+            if (_generalModels == null) return;
+            for (int i = 0; i < _generalModels.Length; i++)
+            {
+                if (_generalModels[i] == null) continue;
+                _generalModels[i].localPosition = _isMounted ? new Vector3(0f, 1.02f, -0.05f) : Vector3.zero;
+            }
+        }
+        public float HorseSpeedMult => _outfitHorseMult;
+        public ArmorTier HeroArmor => _heroArmor;
+        public float Posture01 => _maxPosture > 0f ? Mathf.Clamp01(_posture / _maxPosture) : 1f;
+        public Outfit ActiveOutfit => _outfit;
+
+        public void ApplyMountStats(CampaignState state)
+        {
+            _outfitHorseMult = (_outfit.saddle == GearId.Saddle ? 1.15f : 1f) * Stable.Speed(state);
+            _mount.Endurance = Stable.Stamina(state);
+            _mount.Impact = Stable.Impact(state);
+        }
+
+        public void ApplyOutfit(Outfit outfit)
+        {
+            if (outfit == null) return;
+            _outfit = outfit;
+            _outfitHpBonus = (outfit.armor == GearId.Coat ? 24f : 0f) + (outfit.token == GearId.Jade ? 16f : 0f);
+            _outfitMoveMult = (outfit.boots == GearId.Boots ? 1.15f : 1f) * (outfit.armor == GearId.Scale ? 0.88f : 1f);
+            _outfitStaminaRegenBonus = outfit.boots == GearId.Wraps ? 6f : 0f;
+            _outfitHorseMult = outfit.saddle == GearId.Saddle ? 1.15f : 1f;
+            _heroArmor = CampaignCatalog.ArmorForGear(outfit.armor);
+            ArmorDef ad = CampaignCatalog.Armors[(int)_heroArmor];
+            _maxPosture = ad.PostureCapacity;
+            _posture = _maxPosture;
+            _maxHp = _stats.MaxHp + _outfitHpBonus;
+            _hp = _maxHp;
+            moveSpeed = _stats.MoveSpeed * _outfitMoveMult;
+
+            // Link equipped Armor & Boots directly to 3D modular hero appearance!
+            if (_generalModels != null && _activeGeneral >= 0 && _activeGeneral < _generalModels.Length && _generalModels[_activeGeneral] != null)
+            {
+                var appear = _generalModels[_activeGeneral].GetComponent<ModularHeroAppearance>();
+                if (appear != null)
+                {
+                    var recipe = ModularHeroRecipe.Load();
+                    switch (outfit.armor)
+                    {
+                        case GearId.Tunic: recipe.torsoIndex = 0; recipe.shoulderIndex = 0; break;
+                        case GearId.Coat: recipe.torsoIndex = 2; recipe.shoulderIndex = 1; break;
+                        case GearId.Scale: recipe.torsoIndex = 5; recipe.shoulderIndex = 3; break;
+                    }
+                    switch (outfit.boots)
+                    {
+                        case GearId.Shoes: recipe.legIndex = 0; break;
+                        case GearId.Wraps: recipe.legIndex = 2; break;
+                        case GearId.Boots: recipe.legIndex = 4; break;
+                    }
+                    appear.Apply(recipe);
+                    _currentAnimState = "";
+                    PlayAnim(_isMounted ? MountedGait() : "idle", .08f, true);
+                }
+            }
+        }
+
+        public void ApplyWorkshop(HeroWorkshopData data)
+        {
+            if (data == null) return;
+            data.Clamp();
+            _maxHp = Mathf.Max(60f, _maxHp + data.hpBonus);
+            _hp = _maxHp;
+            moveSpeed *= data.speedMult;
+            if (_generalModels != null && _activeGeneral >= 0 && _activeGeneral < _generalModels.Length && _generalModels[_activeGeneral] != null)
+            {
+                Transform m = _generalModels[_activeGeneral];
+                // Modular characters already carry the proportions of the active forge preset.
+                if (!ActiveAppearance) m.localScale = new Vector3(data.widthScale, data.heightScale, data.widthScale);
+                if (data.colorIndex > 0)
+                {
+                    var mpb = new MaterialPropertyBlock();
+                    Color tint = data.Tint;
+                    foreach (Renderer r in m.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r is TrailRenderer) continue;
+                        r.GetPropertyBlock(mpb);
+                        mpb.SetColor("_BaseColor", tint);
+                        mpb.SetColor("_Color", tint);
+                        r.SetPropertyBlock(mpb);
+                    }
+                }
+            }
+        }
 
         public string ActiveGeneralName => _activeGeneral switch
         {
-            0 => "韩朔 · 北地游骑",
+            0 => string.IsNullOrEmpty(RiverMarch.Battle.ModularHeroRecipe.Load().heroName)
+                ? "无名先锋"
+                : RiverMarch.Battle.ModularHeroRecipe.Load().heroName,
             1 => "沈衡 · 中原义勇",
             _ => "陆青蘅 · 荆楚弓营"
         };
@@ -165,6 +367,7 @@ namespace RiverMarch.Combat
             _battle = battle;
             _generalModels = generalModels;
             _animators = new Animator[generalModels.Length];
+            _appearances = new ModularHeroAppearance[generalModels.Length];
             _clipLengths = new Dictionary<string, float>[generalModels.Length];
             _trails = new TrailRenderer[generalModels.Length];
             _springBones = new SecondarySpringBone[generalModels.Length];
@@ -177,6 +380,8 @@ namespace RiverMarch.Combat
                 _clipLengths[i] = new Dictionary<string, float>(System.StringComparer.OrdinalIgnoreCase);
                 if (_animators[i] != null)
                 {
+                    _appearances[i] = _animators[i].GetComponentInParent<ModularHeroAppearance>(true);
+                    if (_appearances[i]) _appearances[i].OnBattlefield = true;
                     _animators[i].applyRootMotion = false;
                     var rac = _animators[i].runtimeAnimatorController;
                     if (rac != null)
@@ -252,9 +457,9 @@ namespace RiverMarch.Combat
 
             _activeGeneral = clamped;
             _stats = GetGeneralStats(clamped);
-            _maxHp = _stats.MaxHp;
+            _maxHp = _stats.MaxHp + _outfitHpBonus;
             _hp = IsAlive ? Mathf.Max(1f, _maxHp * hpRatio) : 0f;
-            moveSpeed = _stats.MoveSpeed;
+            moveSpeed = _stats.MoveSpeed * _outfitMoveMult;
             attackRange = _stats.Range;
 
             for (int i = 0; i < _generalModels.Length; i++)
@@ -264,6 +469,7 @@ namespace RiverMarch.Combat
                 if (_animators[i] != null) _animators[i].speed = 1f;
                 if (i == clamped && _springBones != null && _springBones[i] != null) _springBones[i].ResetPose();
             }
+            SyncActiveGeneralSeat();
             _bladeDrawHoldTimer = 0f;
             SetDualBladeState(clamped, drawn: false);
 
@@ -334,6 +540,50 @@ namespace RiverMarch.Combat
             SnapCameraImmediate();
         }
 
+        public bool TryClaimAttackSlot(BattleSoldier requester)
+        {
+            if (requester == null || !requester.IsAlive) return false;
+            Vector3 heroPos = transform.position;
+            int freeSlot = -1;
+            for (int i = 0; i < _attackerSlots.Length; i++)
+            {
+                BattleSoldier cur = _attackerSlots[i];
+                if (cur == requester) return true;
+                if (cur == null || !cur.IsAlive || !cur.gameObject.activeInHierarchy ||
+                    (cur.transform.position - heroPos).sqrMagnitude > 5.2f * 5.2f)
+                {
+                    _attackerSlots[i] = null;
+                    if (freeSlot < 0) freeSlot = i;
+                }
+            }
+            if (freeSlot < 0) return false;
+            _attackerSlots[freeSlot] = requester;
+            return true;
+        }
+
+        public void ReleaseAttackSlot(BattleSoldier requester)
+        {
+            if (requester == null) return;
+            for (int i = 0; i < _attackerSlots.Length; i++)
+            {
+                if (_attackerSlots[i] == requester) _attackerSlots[i] = null;
+            }
+        }
+
+        public void TriggerLocalHitStop(float duration)
+        {
+            float clamped = Mathf.Clamp(duration, 0.04f, 0.055f);
+            if (_localHitStopTimer <= 0f)
+            {
+                if (_animators != null && _activeGeneral >= 0 && _activeGeneral < _animators.Length && _animators[_activeGeneral] != null)
+                {
+                    _savedLocalAnimSpeed = Mathf.Max(0.2f, _animators[_activeGeneral].speed);
+                    _animators[_activeGeneral].speed = 0.02f;
+                }
+            }
+            _localHitStopTimer = Mathf.Max(_localHitStopTimer, clamped);
+        }
+
         public void TakeDamage(Vector3 attackerPos, float dmg, bool isProjectile = false, BattleSoldier attacker = null)
         {
             LastHitWasPerfectParry = false;
@@ -355,8 +605,9 @@ namespace RiverMarch.Combat
                     _camKick += -transform.forward * 0.24f + Vector3.up * 0.06f;
                     _camRoll = Mathf.Clamp(_camRoll + 1.8f, -2.2f, 2.2f);
                     Vector3 parryPt = transform.position + transform.forward * 0.72f + Vector3.up * 1.28f;
-                    _battle?.Feedback?.TriggerHitStop(0.112f, 0.03f);
-                    _battle?.Feedback?.TriggerChromaticPulse(0.32f, 0.22f);
+                    TriggerLocalHitStop(0.055f);
+                    if (attacker != null && attacker.IsAlive) attacker.TriggerLocalHitStop(0.055f);
+                    _battle?.Feedback?.TriggerChromaticPulse(0.26f, 0.18f);
                     _battle?.Feedback?.SpawnImpactFlash(parryPt, new Color(1f, 0.96f, 0.68f, 1f), 1.75f, 0.14f);
                     _battle?.Feedback?.SpawnShockwave(transform.position + transform.forward * 0.6f, 0.35f, 3.6f, 0.34f, new Color(1f, 0.88f, 0.38f, 0.96f));
                     _battle?.Feedback?.EmitDirectionalSparks(parryPt, -transform.right * 0.6f + transform.forward * 0.8f + Vector3.up * 0.4f, new Color(1f, 0.95f, 0.58f), 28, 1.25f);
@@ -372,17 +623,40 @@ namespace RiverMarch.Combat
                     return;
                 }
 
-                if (_stamina >= 10f)
+                if (_stamina >= 10f && _posture > 8f)
                 {
+                    ArmorDef ad = CampaignCatalog.Armors[(int)_heroArmor];
+                    float postLoss = (isProjectile ? 8f : 16f) / Mathf.Max(0.8f, ad.Mass);
+                    _posture = Mathf.Max(0f, _posture - postLoss);
                     _stamina = Mathf.Max(0f, _stamina - 12f);
                     AddTrauma(0.24f);
                     _battle?.EmitSparks(transform.position + transform.forward * 0.7f + Vector3.up * 1.25f, new Color(0.86f, 0.94f, 1f), 14);
-                    _battle?.Feedback?.SpawnDamageNumber(transform.position + Vector3.up * 2.0f, "格挡", new Color(0.76f, 0.92f, 1f), 0.94f);
                     _battle?.Audio?.PlayParry(false);
+                    _battle?.Audio?.PlayMaterialHit(_heroArmor, true, _outfit.armor == GearId.Scale);
+                    if (_posture <= 0.1f && !isProjectile)
+                    {
+                        _posture = _maxPosture * 0.45f;
+                        _staggerTimer = 0.55f;
+                        PlayAnim("break", 0.05f, true);
+                        _battle?.Audio?.PlayFracture();
+                        _battle?.Feedback?.SpawnDamageNumber(transform.position + Vector3.up * 2.1f, "破防!", new Color(1f, 0.48f, 0.24f), 1.18f);
+                    }
+                    else
+                    {
+                        _battle?.Feedback?.SpawnDamageNumber(transform.position + Vector3.up * 2.0f, "格挡", new Color(0.76f, 0.92f, 1f), 0.94f);
+                    }
                     return;
                 }
             }
 
+            // Apply subtle PC armor mitigation when an outfit is equipped (always lethal for >= 500 damage like test kills)
+            if (dmg < 500f)
+            {
+                ArmorDef ad = CampaignCatalog.Armors[(int)_heroArmor];
+                float resist = (isProjectile ? ad.RangedResist : ad.SlashResist) * 0.55f;
+                dmg = Mathf.Max(1f, dmg * (1f - resist));
+                _posture = Mathf.Max(0f, _posture - dmg * 0.45f / Mathf.Max(0.8f, ad.Mass));
+            }
             _hp = Mathf.Max(0f, _hp - dmg);
             _timeSinceHurt = 0f;
             AddTrauma(isProjectile ? 0.32f : 0.42f);
@@ -390,9 +664,11 @@ namespace RiverMarch.Combat
             _battle?.EmitSparks(transform.position + Vector3.up * 1.2f, new Color(0.95f, 0.30f, 0.20f), 12);
             _battle?.Feedback?.SpawnDamageNumber(transform.position + Vector3.up * 2.0f, $"-{Mathf.RoundToInt(dmg)}", new Color(1f, 0.36f, 0.28f), 1.0f);
             _battle?.Audio?.PlayHit(dmg >= 18f, _hp <= 0f);
+            _battle?.Audio?.PlayMaterialHit(_heroArmor, false, false);
 
             if (_hp <= 0f)
             {
+                if (_isMounted) SetMounted(false, true);
                 _attackTimer = 0f;
                 _dashTimer = 0f;
                 _bufferedAttackTimer = 0f;
@@ -431,7 +707,7 @@ namespace RiverMarch.Combat
             _battle?.Audio?.PlayHit(isHeavy, killed);
             if (killed)
             {
-                _battle?.Feedback?.TriggerHitStop(0.045f, 0.08f);
+                TriggerLocalHitStop(0.052f);
                 AddTrauma(0.24f);
             }
         }
@@ -539,26 +815,38 @@ namespace RiverMarch.Combat
             _currentIsVolley = _currentHeavy && _stats.HeavyIsVolley;
             _isFinisherSwing = !_currentHeavy && _comboIndex == 3;
             float baseDur = _currentIsVolley ? 0.56f : (_currentHeavy ? 0.70f : (_isFinisherSwing ? 0.56f : 0.48f));
+            // Unified weapon-driven pacing from WeaponMovesetDef (single source of truth)
+            var customAppear = ActiveAppearance;
+            var activeMs = customAppear != null ? customAppear.ActiveMoveset : null;
+            if (customAppear != null && !_currentIsVolley)
+            {
+                baseDur *= activeMs != null
+                    ? Mathf.Clamp(activeMs.attackDurationScale, 0.65f, 1.45f)
+                    : 1f;
+            }
             _attackDuration = baseDur / Mathf.Max(0.75f, _stats.AttackSpeed);
             _attackTimer = _attackDuration;
             _attackHitApplied = false;
             _slashArcSpawned = false;
             _swingSwooshPlayed = false;
             _swingShockwaveSpawned = false;
+            _swingHitSoundPlayed = false;
             _swingHitStopTier = 0;
             _swingHitSet.Clear();
             _comboResetTimer = 1.40f;
 
-            // Soft target magnet: gently face nearest enemy in range
-            float magnetRange = _currentIsVolley ? 18f : 6.2f;
-            BattleSoldier target = _battle != null ? _battle.FindNearestSoldier(transform.position, false, magnetRange) : null;
+            _hasAttackSnapTarget = false;
+            BattleSoldier target = SelectAttackTarget(_currentIsVolley ? 18f : 6.4f);
             if (target != null)
             {
                 Vector3 toTarget = target.transform.position - transform.position;
                 toTarget.y = 0f;
                 if (toTarget.sqrMagnitude > 0.05f)
                 {
-                    transform.rotation = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+                    _attackSnapTargetRot = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
+                    _hasAttackSnapTarget = true;
+                    // Blend slightly toward the target right away so _swingForward tracks the fan smoothly
+                    transform.rotation = Quaternion.Slerp(transform.rotation, _attackSnapTargetRot, 0.45f);
                 }
             }
             _swingForward = transform.forward;
@@ -566,15 +854,19 @@ namespace RiverMarch.Combat
 
             string clip;
             if (_currentIsVolley) clip = "bow_draw";
-            else if (_currentHeavy && HasClip("heavy")) clip = "heavy";
+            else if (_currentHeavy && (customAppear || HasClip("heavy"))) clip = "heavy";
             else if (_currentHeavy) clip = "up";
             else clip = GetComboState(_comboIndex);
             _currentAttackClip = clip;
             _comboIndex = (_comboIndex + 1) % 4;
 
-            // Play the full mocap clip inside _attackDuration (modulated each frame by our speed-ramp curve!)
-            float clipLen = GetClipLength(clip, 0.80f);
-            SetActiveAnimSpeed(Mathf.Clamp((clipLen / _attackDuration) * EvaluateSpeedRamp(0f), 0.45f, 3.6f));
+            string source = customAppear
+                ? HeroMotion.Source(customAppear.ResolveMotion(_animators[_activeGeneral], clip))
+                : clip;
+            _attackClipSeconds = GetClipLength(source, .80f);
+            float rate = Mathf.Clamp(_attackClipSeconds / _attackDuration, .45f, 3.6f);
+            _riderAttackSpeed = rate;
+            SetActiveAnimSpeed(customAppear ? (_isMounted ? 1f : rate) : Mathf.Clamp(rate * EvaluateSpeedRamp(0f), .45f, 3.6f));
             PlayAnim(clip, 0.045f, true);
             if (_currentIsVolley)
             {
@@ -583,9 +875,37 @@ namespace RiverMarch.Combat
             }
             else
             {
-                _bladeDrawHoldTimer = _attackDuration + 0.38f;
+                _bladeDrawHoldTimer = _attackDuration;
                 SetDualBladeState(_activeGeneral, drawn: true);
             }
+        }
+
+        private BattleSoldier SelectAttackTarget(float range)
+        {
+            if (_battle == null) return null;
+            Vector3 origin = transform.position;
+            Vector2 move = _hud.MoveVector;
+            Vector3 aim = move.sqrMagnitude > 0.1f
+                ? Quaternion.Euler(0f, _yaw, 0f) * new Vector3(move.x, 0f, move.y).normalized
+                : transform.forward;
+            float bestScore = float.MaxValue;
+            BattleSoldier best = null;
+            foreach (BattleSoldier unit in _battle.AllSoldiers)
+            {
+                if (unit == null || unit.IsAlly || !unit.IsAlive) continue;
+                Vector3 offset = unit.transform.position - origin;
+                offset.y = 0f;
+                if (offset.sqrMagnitude > range * range) continue;
+                // Strongly prefer enemies inside the forward fan (130 deg cone) while still catching point-blank threats
+                float dot = Vector3.Dot(aim, offset.normalized);
+                float dist = offset.magnitude;
+                if (dot < 0.25f && dist > 2.35f) continue;
+                float score = dist + (1f - dot) * 1.85f;
+                if (score >= bestScore) continue;
+                bestScore = score;
+                best = unit;
+            }
+            return best;
         }
 
         private float EvaluateSpeedRamp(float norm)
@@ -616,15 +936,40 @@ namespace RiverMarch.Combat
             float dt = Time.deltaTime;
             float udt = Time.unscaledDeltaTime;
 
-            // Camera orbit input works smoothly even during hit-stop
+            // Camera orbit input works smoothly even during local hit-stop
             Vector2 look = _hud.LookDelta;
             _yaw += look.x;
             _pitch = Mathf.Clamp(_pitch - look.y, 4f, 44f);
 
             if (!IsAlive)
             {
+                _localHitStopTimer = 0f;
                 _hud.SetHeroInfo(ActiveGeneralName, 0f, Stamina01, _kills);
                 return;
+            }
+            if (ExternalCameraOverride)
+            {
+                _localHitStopTimer = 0f;
+                PlayAnim("idle", 0.12f, false);
+                _hud.SetHeroInfo(ActiveGeneralName, Hp01, Stamina01, _kills);
+                return;
+            }
+
+            // Local Animator.speed hit-stop (never modifies global Time.timeScale)
+            if (_localHitStopTimer > 0f)
+            {
+                _localHitStopTimer -= udt;
+                if (_localHitStopTimer <= 0f)
+                {
+                    _localHitStopTimer = 0f;
+                    SetActiveAnimSpeed(_savedLocalAnimSpeed);
+                }
+                else
+                {
+                    if (_animators != null && _activeGeneral >= 0 && _activeGeneral < _animators.Length && _animators[_activeGeneral] != null)
+                        _animators[_activeGeneral].speed = 0.02f;
+                    dt = 0f;
+                }
             }
 
             // Track guard start timestamp & instant recovery/startup guard cancel for snappy Perfect Parries
@@ -672,7 +1017,12 @@ namespace RiverMarch.Combat
             }
 
             // Stamina recovery & gentle out-of-combat HP regeneration
-            _stamina = Mathf.Min(_maxStamina, _stamina + (guardingNow ? 6f : 20f) * dt);
+            float regen = (guardingNow ? 6f : 20f + _outfitStaminaRegenBonus);
+            _stamina = Mathf.Min(_maxStamina, _stamina + regen * dt);
+            if (!guardingNow && _staggerTimer <= 0f)
+            {
+                _posture = Mathf.Min(_maxPosture, _posture + CampaignCatalog.Armors[(int)_heroArmor].PostureRegen * dt);
+            }
             _timeSinceHurt += dt;
             if (_timeSinceHurt >= 4.0f && _hp < _maxHp)
             {
@@ -697,7 +1047,7 @@ namespace RiverMarch.Combat
             // Continuous soft lock-on ground ring
             if (_battle != null && _battle.Feedback != null)
             {
-                BattleSoldier lockTarget = _battle.FindNearestSoldier(transform.position, false, 7.2f);
+                BattleSoldier lockTarget = SelectAttackTarget(6.2f);
                 _battle.Feedback.UpdateLockOnRing(lockTarget != null ? lockTarget.transform : null, lockTarget != null && lockTarget.IsBoss);
             }
 
@@ -709,7 +1059,105 @@ namespace RiverMarch.Combat
             }
 
             Vector3 planarVel = Vector3.zero;
-            if (_dashTimer > 0f)
+            if (_isMounted)
+            {
+                if (_dashTimer > 0f)
+                {
+                    _dashTimer -= dt;
+                    _mount.Speed = Mathf.Max(_mount.Speed, MountKinematics.TopSpeed * 0.96f * _outfitHorseMult);
+                }
+                Vector3 fwd = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
+                Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
+                Vector2 move = _hud.MoveVector;
+                Vector3 wish = fwd * move.y + right * move.x;
+                float hNow = BattleTerrainHeight.SampleGroundHeight(transform.position.x, transform.position.z);
+                Vector3 mf = _mount.Forward;
+                float hAhead = BattleTerrainHeight.SampleGroundHeight(transform.position.x + mf.x * 1.5f, transform.position.z + mf.z * 1.5f);
+                float slope = (hAhead - hNow) / 1.5f;
+                _mount.Tick(dt, slope);
+
+                Vector3 mPos = transform.position;
+                if (wish.sqrMagnitude > 0.01f && !guardingNow)
+                {
+                    float pace = Mathf.Lerp(5.5f, MountKinematics.TopSpeed, Mathf.Clamp01(wish.magnitude));
+                    _mount.Drive(ref mPos, wish.x * 12f, wish.z * 12f, pace, Vector2.zero, slope, dt, _outfitHorseMult);
+                }
+                else
+                {
+                    _mount.Move(ref mPos, 0f, 0f, slope, dt, _outfitHorseMult);
+                }
+                planarVel = dt > 0.0001f ? (mPos - transform.position) / dt : Vector3.zero;
+                transform.rotation = Quaternion.Euler(0f, _mount.Yaw * Mathf.Rad2Deg, 0f);
+                if (_horseVisual != null)
+                {
+                    _horseVisual.UpdatePose(_mount.Speed, _mount.Bank, _mount.Lean, !IsAlive);
+                    _chargeRecovery = Mathf.Max(0f, _chargeRecovery - dt);
+                }
+                float horseAbsSpeed = Mathf.Abs(_mount.Speed);
+                _battle?.Audio?.UpdateWindRush(horseAbsSpeed);
+                if (horseAbsSpeed > 1.2f)
+                {
+                    float cadence = Mathf.Lerp(0.90f, 2.40f, Mathf.InverseLerp(1.2f, MountKinematics.TopSpeed, horseAbsSpeed));
+                    _hoofTimer -= dt * cadence;
+                    if (_hoofTimer <= 0f)
+                    {
+                        _hoofTimer = 0.42f;
+                        if (horseAbsSpeed > 7f)
+                            _battle?.Feedback?.EmitDust(transform.position - transform.forward * .85f, 3, .55f);
+                        _battle?.Audio?.PlayHoofbeat(horseAbsSpeed > 8.2f, DetectSurface(transform.position));
+                    }
+                }
+
+                // Mounted charge trampling contact
+                if (_mount.Speed >= 6.5f && _chargeRecovery <= 0f && _battle != null)
+                {
+                    BattleSoldier foe = _battle.FindNearestSoldier(transform.position, false, 2.2f);
+                    if (foe != null && foe.IsAlive)
+                    {
+                        bool braced = foe.Role == SoldierRole.Spearman && foe.CurrentOrder == ArmyOrder.Hold;
+                        ChargeImpactResult cr = MountKinematics.ResolveChargeContact(
+                            _mount, _outfit.armor == GearId.Scale, foe.IsMounted, foe.IsElite, braced, 1,
+                            transform.position, _mount.Velocity, foe.transform.position, Vector3.zero, foe.transform.forward, foe.Armor);
+                        if (cr.Hit)
+                        {
+                            _chargeRecovery = .16f;
+                            bool killed = foe.TakeHit(mf, cr.Damage, true, 1.45f, "hit_down", 0.10f);
+                            RegisterExternalHit(foe, cr.Damage, killed, true);
+                            _battle.Audio?.PlayMaterialHit(foe.Armor, false, false);
+                            _battle.Feedback?.EmitDust(foe.transform.position, 10, 1.15f);
+                            AddTrauma(0.32f);
+                            if (cr.Unseat)
+                            {
+                                SetMounted(false, false);
+                                _battle.Audio?.PlayHorseFall();
+                                _hud.ShowBanner("被步阵阻截落马！", 1.8f);
+                            }
+                        }
+                    }
+                }
+
+                // Still drive melee sweep / volley timers while riding so mounted combat feels crisp!
+                if (_attackTimer > 0f)
+                {
+                    _attackTimer -= dt;
+                    float elapsed = _attackDuration - _attackTimer;
+                    float norm = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, _attackDuration));
+                    if (_currentIsVolley && !_attackHitApplied && norm >= 0.42f) { _attackHitApplied = true; FireLuVolley(); }
+                    else if (!_currentIsVolley && norm >= 0.30f && norm <= 0.68f)
+                    {
+                        if (!_slashArcSpawned) { _slashArcSpawned = true; SpawnHeroSlashArc(); }
+                        StepMeleeSweep(Mathf.InverseLerp(0.30f, 0.68f, norm));
+                    }
+                    if (_attackTimer <= 0f) { SetTrailEmitting(false); SetActiveAnimSpeed(1f); }
+                }
+                else if (guardingNow) PlayAnim("guard_up", 0.08f, false);
+                else
+                {
+                    string rideState = MountedGait();
+                    PlayAnim(rideState, 0.14f, false);
+                }
+            }
+            else if (_dashTimer > 0f)
             {
                 _dashTimer -= dt;
                 planarVel = _dashDir * dashSpeed;
@@ -720,21 +1168,38 @@ namespace RiverMarch.Combat
                 float elapsed = _attackDuration - _attackTimer;
                 float norm = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, _attackDuration));
 
-                // Drive mocap playback via dynamic hit-frame speed ramp (full clip finishes inside _attackDuration)
-                float clipLen = GetClipLength(_currentAttackClip, 0.80f);
-                float ramp = _currentIsVolley ? 1.0f : EvaluateSpeedRamp(norm);
-                SetActiveAnimSpeed(Mathf.Clamp((clipLen / _attackDuration) * ramp, 0.42f, 3.8f));
+                // Smooth target turn during early wind-up so hero locks onto nearest enemy in forward fan
+                if (_hasAttackSnapTarget && norm <= 0.30f)
+                {
+                    transform.rotation = Quaternion.Slerp(transform.rotation, _attackSnapTargetRot, 24f * dt);
+                    _swingForward = transform.forward;
+                    _swingRight = transform.right;
+                }
 
-                bool activeTrail = norm >= 0.22f && norm <= 0.60f && !_currentIsVolley;
+                // Drive mocap playback via dynamic hit-frame speed ramp (full clip finishes inside _attackDuration)
+                float clipLen = _attackClipSeconds;
+                float ramp = _currentIsVolley || ActiveAppearance ? 1.0f : EvaluateSpeedRamp(norm);
+                if (_localHitStopTimer <= 0f)
+                    SetActiveAnimSpeed(Mathf.Clamp((clipLen / _attackDuration) * ramp, 0.42f, 3.8f));
+
+                // Contact window & forward step-lunge read directly from active WeaponMovesetDef
+                var msNow = ActiveAppearance != null ? ActiveAppearance.ActiveMoveset : null;
+                float msStart = msNow != null ? msNow.contactStart : 0.26f;
+                float contactStart = _currentHeavy
+                    ? Mathf.Clamp(msStart + 0.08f, 0.30f, 0.46f)
+                    : (_isFinisherSwing ? Mathf.Clamp(msStart + 0.05f, 0.28f, 0.42f) : msStart);
+                float contactEnd = msNow != null ? Mathf.Max(contactStart + 0.14f, msNow.contactEnd) : 0.58f;
+                bool activeTrail = norm >= contactStart - 0.06f && norm <= contactEnd + 0.02f && !_currentIsVolley;
                 SetTrailEmitting(activeTrail);
 
-                // Explosive curved burst lunge (replaces uniform floaty skating!)
-                if (!_currentIsVolley && norm >= 0.18f && norm <= 0.46f)
+                // Crisp forward step-lunge impulse during active swing frames (eliminates stationary stick swinging)
+                if (!_currentIsVolley && norm >= 0.12f && norm <= 0.48f)
                 {
-                    float lt = (norm - 0.18f) / 0.28f;
+                    float lt = (norm - 0.12f) / 0.36f;
                     float bell = Mathf.Sin(lt * Mathf.PI);
-                    float peakLunge = _currentHeavy ? 7.8f : (_isFinisherSwing ? 6.4f : 5.2f);
-                    planarVel = _swingForward * (peakLunge * bell * bell);
+                    float baseLunge = msNow != null ? msNow.lungePeakSpeed : 6.6f;
+                    float peakLunge = baseLunge * (_currentHeavy ? 1.32f : (_isFinisherSwing ? 1.15f : 1.0f));
+                    planarVel = _swingForward * (peakLunge * bell * Mathf.Lerp(0.75f, 1.0f, bell));
                 }
 
                 if (_currentIsVolley)
@@ -747,19 +1212,20 @@ namespace RiverMarch.Combat
                 }
                 else
                 {
-                    if (!_swingSwooshPlayed && norm >= 0.20f)
+                    if (!_swingSwooshPlayed && norm >= contactStart - 0.08f)
                     {
                         _swingSwooshPlayed = true;
                         _battle?.Audio?.PlaySwing(_currentHeavy || _isFinisherSwing);
                     }
-                    if (!_slashArcSpawned && norm >= 0.24f)
+                    if (!_slashArcSpawned && norm >= contactStart - 0.04f)
                     {
                         _slashArcSpawned = true;
                         SpawnHeroSlashArc();
                     }
-                    if (norm >= 0.26f && norm <= 0.58f)
+                    // Include the trailing edge even when a long frame jumps past the active window.
+                    if (norm >= contactStart && elapsed - dt < _attackDuration * contactEnd)
                     {
-                        float sweepT = Mathf.Clamp01((norm - 0.26f) / 0.32f);
+                        float sweepT = Mathf.InverseLerp(contactStart, contactEnd, norm);
                         StepMeleeSweep(sweepT);
                     }
                 }
@@ -812,37 +1278,63 @@ namespace RiverMarch.Combat
                     if (_stepTimer <= 0f)
                     {
                         _stepTimer = 0.44f;
-                        bool inWater = EmitGroundStepFx(mag > 0.72f ? 4 : 2, 0.72f);
-                        _battle?.Audio?.PlayFootstep(inWater);
+                        EmitGroundStepFx(mag > 0.72f ? 4 : 2, 0.72f);
+                        _battle?.Audio?.PlaySurfaceStep(DetectSurface(transform.position));
                     }
                 }
             }
 
             // Move & plant solidly onto analytical terrain height
             Vector3 nextPos = transform.position + planarVel * dt;
-            nextPos.x = Mathf.Clamp(nextPos.x, -72f, 72f);
-            nextPos.z = Mathf.Clamp(nextPos.z, -72f, 72f);
+            float bound = BattleTerrainHeight.ActiveHalfExtent - 3f;
+            nextPos.x = Mathf.Clamp(nextPos.x, -bound, bound);
+            nextPos.z = Mathf.Clamp(nextPos.z, -bound, bound);
+            BattleTerrainHeight.ConstrainObstacles(ref nextPos, 0.55f);
+            _battle?.ActiveSiege?.ConstrainPosition(ref nextPos, 0.55f);
             float groundY = BattleTerrainHeight.SampleHeight(nextPos.x, nextPos.z);
             Vector3 delta = new Vector3(nextPos.x - transform.position.x, groundY - transform.position.y, nextPos.z - transform.position.z);
             _cc.Move(delta);
 
+            // Broadcast Petalwake-style hero/horse wake position & velocity for interactive grass parting
+            float wakeRadius = _isMounted ? 3.6f : 2.15f;
+            float wakeSpd01 = Mathf.Clamp01(planarVel.magnitude / (_isMounted ? 11.5f : 6.5f));
+            Vector3 pNow = transform.position;
+            Shader.SetGlobalVector("_HeroWakePos", new Vector4(pNow.x, pNow.y, pNow.z, wakeRadius));
+            Shader.SetGlobalVector("_HeroWakeVel", new Vector4(planarVel.x, 0f, planarVel.z, wakeSpd01));
+
             _hud.SetHeroInfo(ActiveGeneralName, Hp01, Stamina01, _kills);
+            _hud.SetMountedState(_isMounted, _horseVisual != null && BattleTerrainHeight.ActiveField != BattleFieldKind.Court, HorseEnergy01);
+            if (!_isMounted) _battle?.Audio?.UpdateWindRush(0f);
         }
 
         private void SetDualBladeState(int index, bool drawn)
         {
             if (_handBlades == null || _hipBlades == null || index < 0 || index >= _handBlades.Length) return;
-            if (_handBlades[index] != null && _hipBlades[index] != null)
+            if (_handBlades[index] != null) _handBlades[index].SetActive(drawn);
+            if (_hipBlades[index] != null) _hipBlades[index].SetActive(!drawn);
+        }
+
+        private static string DetectSurface(Vector3 p)
+        {
+            if (BattleTerrainHeight.HasRiverAndBridge)
             {
-                _handBlades[index].SetActive(drawn);
-                _hipBlades[index].SetActive(!drawn);
+                bool onBridge = Mathf.Abs(p.x - BattleTerrainHeight.BridgeCenterX) <= BattleTerrainHeight.BridgeHalfWidth + 0.2f
+                             && Mathf.Abs(p.z - BattleTerrainHeight.BridgeCenterZ) <= BattleTerrainHeight.BridgeHalfLength + 0.2f;
+                if (onBridge) return "planks";
+                if (BattleTerrainHeight.SampleGroundHeight(p.x, p.z) < BattleTerrainHeight.WaterLevel + 0.05f && p.y < 0.08f) return "water";
+                if (BattleTerrainHeight.SampleRoadDistance(p.x, p.z) <= 2.6f) return "earth";
+                return "grass";
             }
+            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Siege && p.z > -4f) return "stone";
+            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Court) return "stone";
+            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Village || BattleTerrainHeight.ActiveField == BattleFieldKind.Ridge) return "earth";
+            return Mathf.Abs(p.x) < 10f ? "earth" : "grass";
         }
 
         private bool EmitGroundStepFx(int count, float sizeScale)
         {
             Vector3 p = transform.position;
-            bool inWater = BattleTerrainHeight.SampleGroundHeight(p.x, p.z) < BattleTerrainHeight.WaterLevel + 0.05f && p.y < 0.08f;
+            bool inWater = BattleTerrainHeight.HasRiverAndBridge && BattleTerrainHeight.SampleGroundHeight(p.x, p.z) < BattleTerrainHeight.WaterLevel + 0.05f && p.y < 0.08f;
             if (inWater) _battle?.Feedback?.EmitWaterSplash(p, count + 2);
             else _battle?.Feedback?.EmitDust(p, count, sizeScale);
             return inWater;
@@ -872,52 +1364,135 @@ namespace RiverMarch.Combat
         {
             var fb = _battle?.Feedback;
             if (fb == null) return;
-            Color core, edge;
-            float baseRadius;
-            if (_activeGeneral == 0) // Han Shuo: fiery molten bronze-crimson heavy cleave
-            {
-                core = new Color(1.0f, 0.94f, 0.72f, 1f);
-                edge = _currentHeavy ? new Color(1.0f, 0.26f, 0.06f, 1f) : new Color(1.0f, 0.44f, 0.10f, 1f);
-                baseRadius = attackRange * (_currentHeavy ? 1.12f : 0.96f);
-            }
-            else if (_activeGeneral == 1) // Shen Heng: noble imperial ivory-gold sword light
-            {
-                core = new Color(1.0f, 0.98f, 0.88f, 1f);
-                edge = _currentHeavy ? new Color(1.0f, 0.62f, 0.14f, 1f) : new Color(0.95f, 0.78f, 0.28f, 1f);
-                baseRadius = attackRange * (_currentHeavy ? 1.08f : 0.92f);
-            }
-            else // Lu Qingheng: crisp jade-teal wind slash
-            {
-                core = new Color(0.88f, 1.0f, 0.96f, 1f);
-                edge = new Color(0.14f, 0.86f, 0.78f, 1f);
-                baseRadius = attackRange * 0.90f;
-            }
+
+            var appear = ActiveAppearance;
+            var ms = appear != null ? appear.ActiveMoveset : null;
+            int wIdx = appear != null && appear.Current != null ? appear.Current.weaponIndex : 1;
+            var wCls = appear != null ? appear.GetWeaponClass() : ModularHeroAppearance.WeaponClass.OneHandSword;
+            bool isSpecialWep = wIdx is 26 or 27 or 28;
+            bool isBlunt = wIdx is 6 or 25;
+            bool isFastBlade = wIdx is 30 or 31;
+            bool isPolearm = wCls == ModularHeroAppearance.WeaponClass.Polearm;
+            bool isUnarmed = wCls == ModularHeroAppearance.WeaponClass.Unarmed;
+            bool isBow = wCls == ModularHeroAppearance.WeaponClass.Bow;
+            bool isHeavyWep = wCls == ModularHeroAppearance.WeaponClass.TwoHandHeavy;
+            Color msCore = ms != null ? ms.slashCoreColor : new Color(1.0f, 0.98f, 0.90f, 1f);
+            Color msEdge = ms != null ? ms.slashEdgeColor : new Color(0.95f, 0.65f, 0.20f, 1f);
+            float msArcW = ms != null ? ms.slashArcWidth : 0.48f;
 
             Vector3 origin = transform.position + Vector3.up * 1.18f + _swingForward * 0.22f;
-            float dur = _currentHeavy ? 0.28f : (_isFinisherSwing ? 0.24f : 0.20f);
-            float hdr = _currentHeavy ? 2.65f : (_isFinisherSwing ? 2.35f : 2.05f);
 
-            if (_currentAttackClip == "heavy")
+            // 1. Unarmed: luminous golden-ivory crescent & punch burst read from active WeaponMovesetDef
+            if (isUnarmed)
             {
-                // Dramatic twin cross-cleave arc (vertical slam + wide ground-skimming shock crescent)
-                fb.SpawnSlashArc(origin + Vector3.up * 0.25f, _swingForward, 0f, 14f, 76f, baseRadius * 1.04f, dur, core, edge, true, hdr, 0.62f);
-                fb.SpawnSlashArc(origin - Vector3.up * 0.18f, _swingForward, 0f, 4f, -10f, baseRadius * 0.98f, dur * 1.08f, core, edge, true, hdr * 0.85f, 0.66f);
+                Vector3 fistPos = transform.position + Vector3.up * 1.28f + _swingForward * 0.95f;
+                fb.SpawnImpactFlash(fistPos, Color.Lerp(msEdge, Color.white, 0.35f), _currentHeavy ? 1.15f : 0.80f, 0.11f);
+                fb.SpawnSlashArc(origin + Vector3.up * 0.06f, _swingForward, 0f, 10f, _currentHeavy ? 28f : -16f, attackRange * (_currentHeavy ? 0.94f : 0.78f), _currentHeavy ? 0.22f : 0.17f, msCore, msEdge, true, 2.15f, _currentHeavy ? msArcW * 1.15f : msArcW, 0.88f);
+                fb.EmitDust(fistPos - Vector3.up * 0.45f, _currentHeavy ? 5 : 2, 0.62f, priority: true);
+                return;
             }
-            else if (_currentAttackClip == "left")
+
+            // 2. Bow / Crossbow: subtle release glint
+            if (isBow)
             {
-                fb.SpawnSlashArc(origin, _swingForward, 0f, 6f, 22f, baseRadius, dur, core, edge, false, hdr, 0.56f);
+                Vector3 releasePos = transform.position + Vector3.up * 1.36f + _swingForward * 0.75f;
+                fb.SpawnImpactFlash(releasePos, new Color(0.72f, 1.0f, 0.90f, 0.85f), 0.78f, 0.10f);
+                return;
             }
-            else if (_currentAttackClip == "up")
+
+            // 3. Mace / Warhammer: heavy 3D crescent slam arc + dust + sparks (no flat ground ring)
+            if (isBlunt)
             {
-                fb.SpawnSlashArc(origin + Vector3.up * 0.10f, _swingForward, 0f, 10f, -52f, baseRadius, dur, core, edge, true, hdr, 0.54f);
+                Vector3 slamPos = transform.position + _swingForward * (_currentHeavy ? 1.85f : 1.45f);
+                Color bluntCol = isSpecialWep ? new Color(1.0f, 0.36f, 0.16f, 0.95f) : new Color(1.0f, 0.76f, 0.30f, 0.92f);
+                fb.SpawnSlashArc(origin + Vector3.up * 0.18f, _swingForward, 0f, 18f, 70f, attackRange * (_currentHeavy ? 1.15f : 0.98f), _currentHeavy ? 0.28f : 0.21f, new Color(1f, 0.96f, 0.82f), bluntCol, true, 2.5f, 0.66f);
+                fb.SpawnImpactFlash(slamPos + Vector3.up * 0.45f, bluntCol, _currentHeavy ? 1.48f : 1.06f, 0.14f);
+                fb.EmitDirectionalSparks(slamPos + Vector3.up * 0.55f, _swingForward + Vector3.up * 0.38f, bluntCol, _currentHeavy ? 18 : 11, _currentHeavy ? 1.25f : 0.95f);
+                fb.EmitDust(slamPos, _currentHeavy ? 8 : 4, _currentHeavy ? 1.25f : 0.92f, priority: true);
+                return;
             }
-            else if (_currentAttackClip == "down")
+
+            // 4. Polearm (spear / lance / halberd / naginata-yari / staff): bright narrow forward arc + piercing flash
+            if (isPolearm)
             {
-                fb.SpawnSlashArc(origin + Vector3.up * 0.22f, _swingForward, 0f, 12f, 78f, baseRadius * 1.05f, dur, core, edge, true, hdr, 0.60f);
+                Color thrustCol = isSpecialWep
+                    ? new Color(1.0f, 0.32f, 0.18f, 1.0f)
+                    : (wIdx == 29 ? new Color(0.95f, 0.88f, 0.70f, 0.90f) : new Color(0.76f, 0.95f, 1.0f, 0.98f));
+                float reach = _currentHeavy ? attackRange * 1.18f : attackRange * 0.96f;
+                Vector3 midPt = transform.position + Vector3.up * 1.24f + _swingForward * (reach * 0.52f);
+                Vector3 tipPt = transform.position + Vector3.up * 1.24f + _swingForward * (reach * 0.92f);
+                fb.SpawnSlashArc(origin, _swingForward, 0f, 8f, -20f, reach * 0.92f, _currentHeavy ? 0.22f : 0.18f, Color.white, thrustCol, true, 2.25f, 0.38f);
+                fb.SpawnImpactFlash(midPt, thrustCol, _currentHeavy ? 1.12f : 0.78f, 0.10f);
+                fb.SpawnImpactFlash(tipPt, Color.Lerp(thrustCol, Color.white, 0.55f), _currentHeavy ? 1.42f : 1.02f, 0.13f);
+                fb.EmitDirectionalSparks(midPt, _swingForward, thrustCol, _currentHeavy ? 18 : 12, _currentHeavy ? 1.38f : 1.15f);
+                return;
+            }
+
+            // 5. Bladed weapons (reads base colors & arcWidth from active WeaponMovesetDef)
+            Color core = msCore;
+            Color edge = msEdge;
+            float baseRadius;
+            float arcWidth = msArcW;
+            float dur;
+            float hdr;
+
+            if (isSpecialWep)
+            {
+                core = new Color(1.0f, 0.92f, 0.74f, 1f);
+                edge = new Color(0.98f, 0.16f, 0.10f, 1f);
+                baseRadius = attackRange * (_currentHeavy ? 1.24f : 1.08f);
+                arcWidth = isHeavyWep ? Mathf.Max(msArcW, 0.72f) : Mathf.Max(msArcW, 0.52f);
+                dur = _currentHeavy ? 0.30f : 0.24f;
+                hdr = 2.85f;
+            }
+            else if (isFastBlade)
+            {
+                core = new Color(0.92f, 1.0f, 1.0f, 1f);
+                edge = new Color(0.28f, 0.86f, 0.94f, 1f);
+                baseRadius = attackRange * 0.78f;
+                arcWidth = msArcW * 0.72f;
+                dur = _currentHeavy ? 0.18f : 0.14f;
+                hdr = 2.25f;
+            }
+            else if (isHeavyWep)
+            {
+                if (_currentHeavy) edge = new Color(1.0f, 0.24f, 0.06f, 1f);
+                baseRadius = attackRange * (_currentHeavy ? 1.22f : 1.08f);
+                dur = _currentHeavy ? 0.30f : (_isFinisherSwing ? 0.26f : 0.22f);
+                hdr = _currentHeavy ? 2.75f : 2.25f;
+                if (_currentHeavy)
+                {
+                    Vector3 slamPt = transform.position + _swingForward * 1.9f;
+                    fb.EmitDust(slamPt, 7, 1.18f, priority: true);
+                }
             }
             else
             {
-                fb.SpawnSlashArc(origin, _swingForward, 0f, 5f, -14f, baseRadius, dur, core, edge, true, hdr, 0.58f);
+                baseRadius = attackRange * (_currentHeavy ? 1.04f : 0.88f);
+                dur = _currentHeavy ? 0.24f : (_isFinisherSwing ? 0.21f : 0.18f);
+                hdr = _currentHeavy ? 2.40f : 1.95f;
+            }
+
+            if (_currentAttackClip == "heavy")
+            {
+                fb.SpawnSlashArc(origin + Vector3.up * 0.25f, _swingForward, 0f, 14f, 76f, baseRadius * 1.04f, dur, core, edge, true, hdr, arcWidth * 1.04f);
+                fb.SpawnSlashArc(origin - Vector3.up * 0.18f, _swingForward, 0f, 4f, -10f, baseRadius * 0.98f, dur * 1.08f, core, edge, true, hdr * 0.85f, arcWidth * 1.08f);
+            }
+            else if (_currentAttackClip == "left")
+            {
+                fb.SpawnSlashArc(origin, _swingForward, 0f, 6f, 22f, baseRadius, dur, core, edge, false, hdr, arcWidth);
+            }
+            else if (_currentAttackClip == "up")
+            {
+                fb.SpawnSlashArc(origin + Vector3.up * 0.10f, _swingForward, 0f, 10f, -52f, baseRadius, dur, core, edge, true, hdr, arcWidth * 0.96f);
+            }
+            else if (_currentAttackClip == "down")
+            {
+                fb.SpawnSlashArc(origin + Vector3.up * 0.22f, _swingForward, 0f, 12f, 78f, baseRadius * 1.05f, dur, core, edge, true, hdr, arcWidth * 1.04f);
+            }
+            else
+            {
+                fb.SpawnSlashArc(origin, _swingForward, 0f, 5f, -14f, baseRadius, dur, core, edge, true, hdr, arcWidth);
             }
         }
 
@@ -926,7 +1501,8 @@ namespace RiverMarch.Combat
             if (_battle == null) return;
             bool isBig = _currentHeavy || _isFinisherSwing;
             float dmg = _currentHeavy ? _stats.HeavyDmg : (_isFinisherSwing ? _stats.LightDmg * 1.38f : _stats.LightDmg);
-            float range = _currentHeavy ? attackRange * 1.30f : attackRange;
+            float mountRange = _isMounted ? 0.72f : 0f;
+            float range = (_currentHeavy ? attackRange * 1.30f : attackRange) + mountRange;
             float halfArcDeg = _activeGeneral == 0 ? 104f : 96f;
             float halfArcRad = halfArcDeg * Mathf.Deg2Rad;
 
@@ -947,13 +1523,11 @@ namespace RiverMarch.Combat
             };
             float rollSign = _currentAttackClip == "left" ? 1f : -1f;
 
-            // Ground shockwave & dust slam at mid-swing for heavy/finisher
+            // Heavy/finisher impact dust slam (3D crescent arc replaces flat ground white ring)
             if (isBig && !_swingShockwaveSpawned && sweepT >= 0.42f)
             {
                 _swingShockwaveSpawned = true;
                 Vector3 slamPt = transform.position + _swingForward * 1.25f;
-                Color swCol = _activeGeneral == 2 ? new Color(0.28f, 0.94f, 0.84f, 0.86f) : new Color(1f, 0.68f, 0.22f, 0.88f);
-                _battle.Feedback?.SpawnShockwave(slamPt, 0.35f, range * 0.96f, 0.30f, swCol);
                 _battle.Feedback?.EmitDust(slamPt, _currentHeavy ? 14 : 9, _currentHeavy ? 1.40f : 1.15f);
             }
 
@@ -961,6 +1535,13 @@ namespace RiverMarch.Combat
             float easedSweep = Mathf.SmoothStep(0f, 1f, sweepT);
             int newHits = 0;
             bool newKill = false;
+            bool newBlocked = false;
+            bool newGuardBreak = false;
+            bool newShieldBlock = false;
+            ArmorTier lastHitArmor = ArmorTier.Armor;
+            var sweepAppear = ActiveAppearance;
+            int sweepWepIdx = sweepAppear != null && sweepAppear.Current != null ? sweepAppear.Current.weaponIndex : 1;
+            ItemTier heroWepTier = ModularGearCatalog.GetWeapon(sweepWepIdx).Tier;
 
             List<BattleSoldier> soldiers = _battle.AllSoldiers;
             for (int i = 0; i < soldiers.Count; i++)
@@ -1002,59 +1583,109 @@ namespace RiverMarch.Combat
 
                 _swingHitSet.Add(s);
                 float variance = Random.Range(0.94f, 1.06f);
-                float finalDmg = dmg * variance;
+                float momentum = _isMounted ? Mathf.InverseLerp(5f, MountKinematics.TopSpeed, _mount.Speed)
+                    * Mathf.Clamp01(.45f + Vector3.Dot(transform.forward, dirN)) : 0f;
+                float finalDmg = dmg * variance * (1f + .32f * momentum);
                 float knockMult = _currentHeavy ? 1.95f : (_isFinisherSwing ? 1.55f : 0.95f);
+                knockMult *= 1f + .5f * momentum;
                 float jitterAmt = _currentHeavy ? 0.12f : (_isFinisherSwing ? 0.095f : 0.062f);
                 Vector3 knockDir = (dirN * 0.72f + new Vector3(tangentDir.x, 0f, tangentDir.z) * 0.28f).normalized;
-                bool killed = s.TakeHit(knockDir, finalDmg, fromHero: true, knockMult: knockMult, hitAnim: hitAnim, jitterAmt: jitterAmt);
+                bool killed = s.TakeHit(knockDir, finalDmg, fromHero: true, knockMult: knockMult, hitAnim: hitAnim, jitterAmt: jitterAmt, attackerWeaponTier: heroWepTier, isHeavy: _currentHeavy);
+                BlockResult blk = s.LastBlockResult;
+                float enemyStop = killed ? 0.055f : (blk == BlockResult.GuardBreak ? 0.055f : (blk == BlockResult.Blocked ? 0.036f : (isBig ? 0.048f : 0.040f)));
+                s.TriggerLocalHitStop(enemyStop);
                 if (killed)
                 {
                     _kills++;
                     newKill = true;
                     _battle.Feedback?.EmitDust(s.transform.position, 8, 1.15f);
                 }
+                if (blk == BlockResult.GuardBreak) newGuardBreak = true;
+                else if (blk == BlockResult.Blocked)
+                {
+                    newBlocked = true;
+                    if (s.ShieldTier > 0) newShieldBlock = true;
+                }
                 newHits++;
-                IncrementCombo();
+                lastHitArmor = s.Armor;
+                if (blk != BlockResult.Blocked) IncrementCombo();
 
                 Vector3 hitPt = Vector3.Lerp(transform.position + Vector3.up * 1.18f, s.transform.position + Vector3.up * (s.IsBoss ? 1.45f : 1.18f), 0.78f);
-                Color sparkCol = _activeGeneral == 2
-                    ? new Color(0.48f, 1f, 0.90f)
-                    : (isBig ? new Color(1f, 0.64f, 0.18f) : new Color(1f, 0.86f, 0.42f));
-                _battle.Feedback?.EmitDirectionalSparks(hitPt, tangentDir, sparkCol, killed ? 24 : (isBig ? 20 : 13), isBig ? 1.25f : 1.0f);
-                _battle.Feedback?.SpawnImpactFlash(hitPt, killed ? new Color(1f, 0.82f, 0.40f, 1f) : new Color(1f, 0.96f, 0.80f, 1f), killed ? 1.55f : (isBig ? 1.32f : 0.96f), 0.11f);
+                var hitAppear = ActiveAppearance;
+                int hitW = hitAppear != null && hitAppear.Current != null ? hitAppear.Current.weaponIndex : 1;
+                var hitCls = hitAppear != null ? hitAppear.GetWeaponClass() : ModularHeroAppearance.WeaponClass.OneHandSword;
+                Color sparkCol = blk == BlockResult.GuardBreak
+                    ? new Color(1.0f, 0.36f, 0.12f)
+                    : (blk == BlockResult.Blocked
+                        ? new Color(1.0f, 0.94f, 0.68f)
+                        : (hitW is 26 or 27 or 28
+                            ? new Color(1.0f, 0.28f, 0.14f)
+                            : (hitCls == ModularHeroAppearance.WeaponClass.Polearm || hitW is 30 or 31
+                                ? new Color(0.62f, 0.94f, 1.0f)
+                                : (hitCls == ModularHeroAppearance.WeaponClass.Unarmed
+                                    ? new Color(0.92f, 0.94f, 0.98f)
+                                    : (isBig ? new Color(1f, 0.64f, 0.18f) : new Color(1f, 0.86f, 0.42f))))));
+                if (hitCls == ModularHeroAppearance.WeaponClass.Unarmed && blk == BlockResult.None)
+                {
+                    _battle.Feedback?.EmitDust(hitPt - Vector3.up * 0.25f, killed ? 6 : 3, 0.72f, priority: true);
+                }
+                else
+                {
+                    int sparkCount = blk == BlockResult.GuardBreak ? 26 : (blk == BlockResult.Blocked ? 18 : (killed ? 22 : (isBig ? 18 : 12)));
+                    _battle.Feedback?.EmitDirectionalSparks(hitPt, hitCls == ModularHeroAppearance.WeaponClass.Polearm ? _swingForward : tangentDir, sparkCol, sparkCount, (isBig || blk == BlockResult.GuardBreak) ? 1.28f : 1.0f);
+                }
+                if (_swingHitSet.Count <= 3 || s.IsBoss || blk == BlockResult.GuardBreak)
+                    _battle.Feedback?.SpawnImpactFlash(hitPt, new Color(sparkCol.r, sparkCol.g, sparkCol.b, blk == BlockResult.Blocked ? 0.72f : 0.90f), blk == BlockResult.GuardBreak ? 1.15f : (killed ? 0.98f : (isBig ? 0.84f : 0.62f)), 0.12f);
 
+                // The combo counter still counts every hit, even in a crowd.
+                if (_swingHitSet.Count > 5 && !s.IsBoss) continue;
                 Vector3 numPos = s.transform.position + Vector3.up * (s.IsBoss ? 2.35f : 1.95f);
-                Color numCol = killed ? new Color(1f, 0.48f, 0.20f) : (isBig ? new Color(1f, 0.88f, 0.28f) : new Color(1f, 0.96f, 0.86f));
-                _battle.Feedback?.SpawnDamageNumber(numPos, $"{Mathf.RoundToInt(finalDmg)}{(isBig ? "!" : "")}", numCol, killed ? 1.36f : (isBig ? 1.26f : 1.0f));
+                float shownDmg = blk == BlockResult.Blocked ? finalDmg * (s.ShieldTier > 0 ? 0.25f : 0.45f) : (blk == BlockResult.GuardBreak ? finalDmg * 0.85f : finalDmg);
+                string numTxt = blk == BlockResult.GuardBreak
+                    ? $"{Mathf.RoundToInt(shownDmg)} 破!"
+                    : (blk == BlockResult.Blocked ? $"{Mathf.RoundToInt(shownDmg)} 挡" : $"{Mathf.RoundToInt(finalDmg)}{(isBig ? "!" : "")}");
+                Color numCol = blk == BlockResult.GuardBreak
+                    ? new Color(1f, 0.44f, 0.16f)
+                    : (blk == BlockResult.Blocked ? new Color(0.76f, 0.88f, 1.0f) : (killed ? new Color(1f, 0.48f, 0.20f) : (isBig ? new Color(1f, 0.88f, 0.28f) : new Color(1f, 0.96f, 0.86f))));
+                _battle.Feedback?.SpawnDamageNumber(numPos, numTxt, numCol, (killed || blk == BlockResult.GuardBreak) ? 1.25f : (isBig ? 1.14f : 1.0f));
             }
 
             if (newHits > 0)
             {
-                _battle.Audio?.PlayHit(isBig, newKill);
-                AddTrauma(newKill ? 0.50f : (isBig ? 0.40f : 0.24f));
-                Vector3 flatTan = new Vector3(tangentDir.x, 0f, tangentDir.z);
-                _camKick = Vector3.ClampMagnitude(_camKick + flatTan * (isBig ? 0.18f : 0.09f) + _swingForward * (isBig ? 0.10f : 0.04f), 0.34f);
-                _camRoll = Mathf.Clamp(_camRoll + rollSign * (isBig ? 1.45f : 0.65f), -2.2f, 2.2f);
-                if (isBig || newKill) _fovKick = Mathf.Min(_fovKick, newKill ? -3.4f : -2.6f);
-
-                int tier = newKill ? 3 : (isBig ? 2 : 1);
-                if (tier > _swingHitStopTier)
+                // Strictly ONE compound hit sound per hero swing regardless of how many enemies are struck
+                if (!_swingHitSoundPlayed)
                 {
-                    _swingHitStopTier = tier;
-                    if (tier == 3)
+                    _swingHitSoundPlayed = true;
+                    if (newGuardBreak)
                     {
-                        _battle.Feedback?.TriggerHitStop(0.105f, 0.03f);
-                        _battle.Feedback?.TriggerChromaticPulse(0.28f, 0.20f);
+                        _battle.Audio?.PlayFracture();
+                        _battle.Audio?.PlayMaterialHit(lastHitArmor, true, true);
                     }
-                    else if (tier == 2)
+                    else if (newBlocked && !newKill && newHits == 1)
                     {
-                        _battle.Feedback?.TriggerHitStop(0.082f, 0.035f);
-                        _battle.Feedback?.TriggerChromaticPulse(0.18f, 0.16f);
+                        _battle.Audio?.PlayMaterialHit(lastHitArmor, true, newShieldBlock);
                     }
                     else
                     {
-                        _battle.Feedback?.TriggerHitStop(0.038f, 0.05f);
+                        _battle.Audio?.PlayHit(isBig || newHits >= 2, newKill);
+                        _battle.Audio?.PlayMaterialHit(lastHitArmor, false, false);
                     }
+                }
+                AddTrauma((newKill || newGuardBreak) ? 0.42f : (isBig ? 0.34f : (newBlocked ? 0.18f : 0.22f)));
+                Vector3 flatTan = new Vector3(tangentDir.x, 0f, tangentDir.z);
+                _camKick = Vector3.ClampMagnitude(_camKick + flatTan * (isBig ? 0.16f : 0.08f) + _swingForward * (isBig ? 0.09f : 0.04f), 0.28f);
+                _camRoll = Mathf.Clamp(_camRoll + rollSign * (isBig ? 1.25f : 0.55f), -2.0f, 2.0f);
+                if (isBig || newKill || newGuardBreak) _fovKick = Mathf.Min(_fovKick, (newKill || newGuardBreak) ? -2.8f : -2.1f);
+
+                int tier = (newKill || newGuardBreak) ? 3 : (isBig ? 2 : 1);
+                if (tier > _swingHitStopTier)
+                {
+                    _swingHitStopTier = tier;
+                    // Strictly local Animator.speed hit-stop (0.040s..0.055s) — NEVER modifies global Time.timeScale
+                    float stopDur = tier == 3 ? 0.055f : (tier == 2 ? 0.048f : 0.040f);
+                    TriggerLocalHitStop(stopDur);
+                    if (tier >= 2)
+                        _battle.Feedback?.TriggerChromaticPulse(tier == 3 ? 0.20f : 0.14f, 0.14f);
                 }
             }
         }
@@ -1065,15 +1696,49 @@ namespace RiverMarch.Combat
             if (_animators[_activeGeneral] != null) _animators[_activeGeneral].speed = spd;
         }
 
+        private string MountedGait()
+        {
+            float speed = Mathf.Abs(_mount.Speed);
+            if (ActiveAppearance) return WarHorseVisual.RiderGait(speed);
+            return "ride_legs";
+        }
+
         private void PlayAnim(string stateName, float fadeTime, bool forceRestart)
         {
             if (_animators == null || _activeGeneral >= _animators.Length) return;
             Animator anim = _animators[_activeGeneral];
             if (anim == null || anim.runtimeAnimatorController == null) return;
+
+            var appearance = ActiveAppearance;
+            if (!appearance && _isMounted && stateName.StartsWith("ride_") && !anim.HasState(0, Animator.StringToHash(stateName)))
+                stateName = "ride_legs";
+            if (appearance)
+            {
+                appearance.SetRider(_isMounted);
+                string request = stateName;
+                stateName = appearance.ResolveMotion(anim, stateName);
+                if (_isMounted && stateName != "fall" && anim.GetLayerIndex(HeroMotion.RiderLayer) >= 0)
+                {
+                    bool attack = HeroMotion.OneShot(stateName);
+                    bool guard = request == "guard_up";
+                    appearance.RiderArms(attack || guard ? stateName : null,
+                        attack && _attackTimer > 0 ? _riderAttackSpeed : 1f, forceRestart);
+                    stateName = MountedGait();
+                    forceRestart = false;
+                    fadeTime = .14f;
+                }
+            }
+
+            int hash = appearance ? ModularHeroAppearance.MotionHash(anim, 0, stateName) : Animator.StringToHash(stateName);
+            if (!anim.HasState(0, hash))
+            {
+                if (anim.HasState(0, Animator.StringToHash("idle"))) { stateName = "idle"; hash = Animator.StringToHash("idle"); }
+                else return;
+            }
             if (!forceRestart && _currentAnimState == stateName) return;
 
             _currentAnimState = stateName;
-            anim.CrossFadeInFixedTime(stateName, fadeTime, 0, 0f);
+            anim.CrossFadeInFixedTime(hash, fadeTime, 0, 0f);
         }
 
         private void SetTrailEmitting(bool emitting)
@@ -1093,6 +1758,8 @@ namespace RiverMarch.Combat
             Vector3 targetPos = pivot - camRot * Vector3.forward * cameraDistance + camRot * Vector3.right * 0.55f;
             float minCamY = BattleTerrainHeight.SampleHeight(targetPos.x, targetPos.z) + 0.85f;
             if (targetPos.y < minCamY) targetPos.y = minCamY;
+            _crowdFraming = 0f;
+            _followPosition = targetPos;
             _cam.transform.position = targetPos;
             _cam.transform.LookAt(pivot + camRot * Vector3.forward * 4.5f);
             _cam.fieldOfView = BaseCameraFov;
@@ -1100,12 +1767,22 @@ namespace RiverMarch.Combat
 
         private void LateUpdate()
         {
-            if (_cam == null) return;
+            _gallop = Mathf.Lerp(_gallop, Mathf.InverseLerp(4f, MountKinematics.TopSpeed, MountSpeed),
+                1f - Mathf.Exp(-6f * Time.deltaTime));
+            SeatRider();
+            if (_cam == null || ExternalCameraOverride) return;
             float udt = Time.unscaledDeltaTime;
 
-            Quaternion camRot = Quaternion.Euler(_pitch, _yaw, 0f);
-            Vector3 pivot = transform.position + Vector3.up * cameraHeight;
-            Vector3 desiredPos = pivot - camRot * Vector3.forward * cameraDistance + camRot * Vector3.right * 0.55f;
+            float pressure = _battle != null && _battle.Crowd != null ? _battle.Crowd.CombatPressure : 0f;
+            float response = pressure > _crowdFraming ? 4.5f : 1.8f;
+            _crowdFraming = Mathf.Lerp(_crowdFraming, pressure, 1f - Mathf.Exp(-response * udt));
+            float lift = _crowdFraming * Mathf.Clamp01((44f - _pitch) / 18f);
+            Quaternion camRot = Quaternion.Euler(_pitch + 6.5f * lift, _yaw, 0f);
+            float mountH = _isMounted ? 0.80f : 0f;
+            float mountD = (_isMounted ? 1.65f : 0f) + .48f * _gallop;
+            Vector3 pivot = transform.position + Vector3.up * (cameraHeight + mountH + 0.14f * lift);
+            Vector3 desiredPos = pivot - camRot * Vector3.forward * (cameraDistance + mountD + 0.85f * _crowdFraming)
+                               + camRot * Vector3.right * (0.55f - 0.32f * _crowdFraming);
 
             Vector3 toCam = desiredPos - pivot;
             float dist = toCam.magnitude;
@@ -1144,20 +1821,26 @@ namespace RiverMarch.Combat
                 _camRoll = 0f;
 
             float followT = 1f - Mathf.Exp(-14f * udt);
-            _cam.transform.position = Vector3.Lerp(_cam.transform.position, targetPos, followT) + shakeOffset + _camKick;
+            // Never feed a previous frame's shake into the follow integrator.
+            _followPosition = Vector3.Lerp(_followPosition, targetPos, followT);
+            _cam.transform.position = _followPosition + shakeOffset + _camKick;
             _cam.transform.LookAt(pivot + camRot * Vector3.forward * 4.5f + shakeOffset * 0.45f + _camKick * 0.65f);
             if (Mathf.Abs(_camRoll) > 0.01f)
                 _cam.transform.rotation *= Quaternion.Euler(0f, 0f, _camRoll);
 
+            if (_isMounted) _cam.transform.rotation *= Quaternion.Euler(0f, 0f, Mathf.Clamp(_mount.Bank * 7f, -2f, 2f) * _gallop);
+            float travelFov = BaseCameraFov + 5f * _gallop;
             if (Mathf.Abs(_fovKick) > 0.01f)
             {
                 _fovKick = Mathf.Lerp(_fovKick, 0f, 1f - Mathf.Exp(-10f * udt));
-                _cam.fieldOfView = BaseCameraFov + _fovKick;
+                _cam.fieldOfView = travelFov + _fovKick;
             }
-            else if (Mathf.Abs(_cam.fieldOfView - BaseCameraFov) > 0.05f)
+            else if (Mathf.Abs(_cam.fieldOfView - travelFov) > 0.05f)
             {
-                _cam.fieldOfView = BaseCameraFov;
+                _cam.fieldOfView = travelFov;
             }
+            if (_battle != null && _battle.Feedback != null)
+                _battle.Feedback.UpdateUnitBars(_battle.AllSoldiers, transform);
         }
     }
 
@@ -1169,7 +1852,7 @@ namespace RiverMarch.Combat
     /// - Seamless SkinnedMeshRenderer <-> GPU-instanced BAT handoff via SoldierCrowdManager
     /// - O(N) spatial-hash neighbor separation, arched-bridge funneling & static fortification pushout.
     /// </summary>
-    public sealed class BattleSoldier : MonoBehaviour
+    public sealed partial class BattleSoldier : MonoBehaviour
     {
         private static readonly int IdSoldierData = Shader.PropertyToID("_SoldierData");
 
@@ -1179,19 +1862,173 @@ namespace RiverMarch.Combat
 
         public float MaxHp { get; private set; } = 105f;
         public SoldierRole Role { get; private set; } = SoldierRole.Infantry;
+        public TroopKind SourceTroopKind { get; set; } = TroopKind.Infantry;
+        public Branch TroopBranch => CampaignCatalog.Units[(int)SourceTroopKind].Branch;
+        public ArmorTier Armor { get; private set; } = ArmorTier.Hide;
+        public bool IsRepresentativeBoss { get; set; }
         public bool IsElite { get; private set; }
+        public ArmyOrder CurrentOrder => _order;
+        private float _unitSpeedMult = 1f;
+        private float _unitRangeMult = 1f;
+        private float _customDamage;
+        private float _customRange;
+        private int Loadout => TroopKit.Kit(SourceTroopKind);
+        private UnitDef Profile => CampaignCatalog.Units[(int)SourceTroopKind];
+        private float BowRange => (_customRange > 1f ? _customRange : (Profile.Reach >= 6f ? Profile.Reach : 22.5f)) * _unitRangeMult;
+        private Quaternion _formationHoldFacing = Quaternion.identity;
+        private bool _hasCustomFormation;
+        private MountKinematics _aiMount;
+        private WarHorseVisual _aiHorse;
+        private Transform _mountedPelvis;
+        private bool _aiHorseVisible;
+        public bool IsMounted => _aiMount != null && _aiHorse != null && _aiHorseVisible;
+
+        public void AttachMount(GameObject horsePrefab, Color? saddleColor = null, EquipMountDef mountDef = null, int horseArmorTier = 0)
+        {
+            if (horsePrefab == null || _aiHorse != null) return;
+            GameObject h = Instantiate(horsePrefab, transform);
+            h.name = horsePrefab.name.Contains("Synty") ? "SoldierHorse_Synty" : "SoldierHorse";
+            h.transform.localPosition = Vector3.zero;
+            h.transform.localRotation = Quaternion.identity;
+            MarchHorse.Apply(h, TroopKit.Horse(SourceTroopKind), TroopKit.Armor(SourceTroopKind));
+            _aiHorse = h.AddComponent<WarHorseVisual>();
+            _aiHorse.Init(saddleColor, crowdMount: true);
+            if (mountDef != null)
+                _aiHorse.ApplyMountAppearance(mountDef, horseArmorTier, saddleColor);
+            _mountedPelvis = WarHorseVisual.FindRiderHips(_anim);
+            if (!_visualRoot || !_mountedPelvis || !_mountedPelvis.IsChildOf(_visualRoot.transform))
+                _mountedPelvis = null;
+            float impact = 1f;
+            if (mountDef != null)
+            {
+                var ha = EquipmentCatalog.FindHorseArmor(horseArmorTier);
+                impact = Mathf.Clamp((mountDef.ChargeMass + ha.ChargeMass) * 0.62f, 0.8f, 2.6f);
+            }
+            _aiMount = new MountKinematics { Yaw = transform.eulerAngles.y * Mathf.Deg2Rad, Impact = impact };
+            _aiHorseVisible = true;
+            if (_visualRoot != null && _mountedPelvis != null)
+                _aiHorse.BindRider(_visualRoot.transform, _mountedPelvis);
+            PlayState("ride_legs", .1f, true);
+            if (_visualRoot != null) _visualRoot.transform.localPosition = _visualBaseLocalPos + Vector3.up * 0.96f;
+        }
+
+        public void AlignMountedVisual()
+        {
+            if (IsUsingBat || !_mountedPelvis || !IsMounted || !IsAlive) return;
+            _aiHorse.AlignRider(_visualRoot.transform, _mountedPelvis);
+        }
+
+        public void Dismount()
+        {
+            _aiHorseVisible = false;
+            _mountedPelvis = null;
+            if (IsAlive) PlayState("idle", .12f, true);
+            if (_aiHorse != null)
+            {
+                _aiHorse.ClearRider();
+                _aiHorse.gameObject.SetActive(false);
+            }
+            if (_aiMount != null) _aiMount.Reset(true);
+            if (_visualRoot != null) _visualRoot.transform.localPosition = _visualBaseLocalPos;
+        }
+
+        public void SetCavalrySlot(bool hasSlot, Vector3 slot, bool launch)
+        {
+            if (_aiMount == null) return;
+            _aiMount.HasFormationSlot = hasSlot;
+            _aiMount.FormationSlot = slot;
+            _aiMount.Launch = launch;
+        }
+
+        public void SetCustomFormation(Vector3 followOffset, Vector3 worldAnchor, bool useWorldAnchor, Quaternion facing)
+        {
+            _hasCustomFormation = true;
+            _formationHoldFacing = facing;
+            if (useWorldAnchor)
+            {
+                _homePos = worldAnchor;
+            }
+            else
+            {
+                _followOffset = followOffset;
+            }
+        }
+
+        public ItemTier WeaponTier { get; private set; } = ItemTier.T2;
+        public ItemTier ShieldTier { get; private set; }
+        public BlockResult LastBlockResult { get; private set; }
+        private float _guardPoise = 100f;
+        private float _guardRegenDelay;
+        private float _guardBrokenTimer;
+        private float _guardHitAnimTimer;
+        private int _knockdownPhase; // 0=none, 1=fall, 2=ground, 3=standup
+        private float _knockdownTimer;
+
+        public void ApplyUnitProfile(TroopKind kind, float hpBonus, float rangeMult, float speedMult, Color? factionColor = null)
+        {
+            SourceTroopKind = kind;
+            _motionKit = TroopKit.Kit(kind);
+            UnitDef def = CampaignCatalog.Units[(int)kind];
+            if (!IsBoss) DisplayName = def.Name;
+            Armor = def.Armor;
+            var rec = EquipmentCatalog.GetOfficialRecipe(kind);
+            WeaponTier = EquipmentCatalog.FindWeapon(rec.WeaponId).Tier;
+            ShieldTier = rec.ShieldId != "none" ? EquipmentCatalog.FindShield(rec.ShieldId).Tier : (ItemTier)0;
+            float basePace = def.Branch == Branch.Cavalry ? 224f : 115f;
+            _unitSpeedMult = Mathf.Clamp(speedMult * def.Speed / basePace, .5f, 1.85f);
+            _unitRangeMult = Mathf.Clamp(rangeMult, 0.7f, 1.6f);
+            if (!IsBoss)
+            {
+                float scaledHp = Mathf.Max(48f, def.Hp * 2.15f + hpBonus);
+                MaxHp = scaledHp;
+                Hp = scaledHp;
+                IsElite = def.Heavy || kind == TroopKind.Vanguard || kind == TroopKind.Ranger || kind == TroopKind.Scout || kind == TroopKind.Tiger || kind == TroopKind.Sentinel;
+            }
+            if (factionColor.HasValue) TeamColor = factionColor.Value;
+            ConfigureModularAttachments();
+            if (!IsBoss) RestoreTroopMotion();
+        }
+
+        private float _customDefense;
+
+        public void ApplyCustomTroop(CustomTroopDef def)
+        {
+            if (def == null) return;
+            def.EnsureEquipDefaults();
+            var b = def.SyncFromEquipment(updateLook: false);
+            def.Clamp();
+            DisplayName = def.name;
+            MaxHp = b.FinalHp;
+            Hp = b.FinalHp;
+            _unitSpeedMult = b.FinalSpeedMult;
+            _customDamage = b.FinalDamage;
+            _customDefense = b.FinalDefense;
+            Armor = b.ArmorTier;
+            WeaponTier = ModularGearCatalog.GetWeapon(def.weaponIndex).Tier;
+            ShieldTier = ModularHeroAppearance.CanPairShield(def.weaponIndex) && def.shieldIndex > 0
+                ? ModularGearCatalog.GetShield(def.shieldIndex).Tier
+                : (ItemTier)0;
+            if (b.Branch == Branch.Archer || b.Role == TacticalRole.SkirmishCavalry) _customRange = b.FinalRange;
+            IsElite = b.Heavy;
+            if (def.colorIndex > 0)
+            {
+                TeamColor = def.Tint;
+                ArmorColor = def.Tint;
+            }
+            ConfigureModularAttachments();
+        }
         public bool IsBoss => Role == SoldierRole.Boss;
         public string DisplayName { get; private set; } = "";
         public float Hp01 => MaxHp > 0f ? Mathf.Clamp01(Hp / MaxHp) : 0f;
 
         public bool IsUsingBat { get; private set; }
         public SoldierBatArchetype BatArchetype { get; private set; } = SoldierBatArchetype.SwordShield;
-        public string CurrentAnimState => _currentState;
+        public string CurrentAnimState => IsMounted && IsAlive ? "ride_legs" : _currentState;
         public float AnimStateTime { get; private set; }
         public float AnimSpeed { get; private set; } = 1f;
         public int FaceIndex { get; private set; }
         public float TintVariation { get; private set; } = 1f;
-        public float HitFlash01 => _flashing ? Mathf.Clamp01(_flashTimer / 0.11f) : 0f;
+        public float HitFlash01 => _flashing ? Mathf.Clamp01(_flashTimer / 0.07f) : 0f;
         public Color TeamColor { get; private set; } = new(0.13f, 0.42f, 0.39f, 1f);
         public Color ArmorColor { get; private set; } = new(0.80f, 0.72f, 0.58f, 1f);
 
@@ -1209,10 +2046,30 @@ namespace RiverMarch.Combat
 
         private ArmyOrder _order = ArmyOrder.Hold;
         private Vector3 _homePos;
+        private Vector3 _followOffset;
+        private float _bridgeLane;
+        private float _senseTimer;
+        private BattleSoldier _enemy;
         private Vector3 _knockVel;
+        private Vector3 _lastVelocity;
+        private float _hoofDustTimer;
+        private float _wedgeSteerTimer;
+        private Vector2 _cachedWedgeSteer;
+        private static readonly List<BattleSoldier> s_chargeCandidates = new(24);
+        public Vector3 Velocity => IsMounted && _aiMount != null ? _aiMount.Velocity : _lastVelocity;
         private float _attackCooldown;
         private float _actionLockTimer;
         private float _deathTimer;
+        private bool _launchingDeath;
+        private float _deathVelY;
+        private float _deathAirY;
+        private float _deathTumbleSpeed;
+        private float _deathTumbleAngle;
+        private Vector3 _deathTumbleAxis = Vector3.right;
+        private float _deathFadeTimer;
+        private bool _deathFading;
+        private float _localHitStopTimer;
+        private float _savedAnimSpeed = 1f;
         private float _flashTimer;
         private bool _flashing;
         private float _jitterTimer;
@@ -1233,6 +2090,8 @@ namespace RiverMarch.Combat
         private bool _pendingTargetHero;
         private BattleSoldier _pendingTargetSoldier;
         private Vector3 _pendingArrowPos;
+        private bool _pendingArrowTargetHero;
+        private BattleSoldier _pendingArrowTargetSoldier;
 
         public void Init(
             bool isAlly,
@@ -1249,6 +2108,7 @@ namespace RiverMarch.Combat
             IsAlly = isAlly;
             IsAlive = true;
             Role = role;
+            _motionKit = role == SoldierRole.Archer ? 2 : role == SoldierRole.Spearman ? 1 : 0;
             IsElite = isElite && role != SoldierRole.Archer && role != SoldierRole.Boss;
             DisplayName = displayName ?? "";
             _wave = Mathf.Max(1, wave);
@@ -1272,6 +2132,7 @@ namespace RiverMarch.Combat
             TintVariation = Random.Range(0.88f, 1.12f);
             _dirtAmt = Random.Range(0.35f, 0.78f);
             AnimSpeed = IsBoss ? 1.0f : Random.Range(0.93f, 1.07f);
+            _naturalPace = AnimSpeed;
 
             if (isAlly)
             {
@@ -1352,10 +2213,10 @@ namespace RiverMarch.Combat
             _attackCooldown = role == SoldierRole.Archer ? Random.Range(1.2f, 2.6f) : Random.Range(0.25f, 1.15f);
             float startPhase = Random.value;
             _currentState = "idle";
-            AnimStateTime = startPhase * 2.0f;
+            AnimStateTime = startPhase * (8f / 24f) / AnimSpeed;
             if (_anim != null && _anim.runtimeAnimatorController != null)
             {
-                _anim.Play("idle", 0, startPhase);
+                RestoreTroopMotion();
             }
         }
 
@@ -1385,15 +2246,21 @@ namespace RiverMarch.Combat
         public void SetUseBat(bool useBat)
         {
             if (IsBoss || _visualRoot == null || IsUsingBat == useBat) return;
+            if (useBat && _anim != null && _anim.isHuman) return; // Humanoid soldiers never swap to Generic BAT mesh
             IsUsingBat = useBat;
             _visualRoot.SetActive(!useBat);
+            if (_aiHorse != null && _aiMount != null && IsAlive)
+            {
+                _aiHorse.gameObject.SetActive(_aiHorseVisible);
+                if (_aiHorse.TryGetComponent<MarchHorse>(out var kit) && kit.barding)
+                    kit.barding.enabled = !useBat;
+            }
             if (!useBat)
             {
                 ApplyShaderProperties(HitFlash01);
                 if (_anim != null && _anim.runtimeAnimatorController != null)
                 {
-                    _anim.speed = AnimSpeed;
-                    _anim.Play(_currentState, 0, Mathf.Repeat(AnimStateTime * AnimSpeed * 0.5f, 1f));
+                    RestoreTroopMotion();
                 }
             }
         }
@@ -1412,25 +2279,120 @@ namespace RiverMarch.Combat
             }
         }
 
-        public void SetOrder(ArmyOrder order) => _order = order;
-
-        public bool TakeHit(Vector3 dir, float dmg, bool fromHero = false, float knockMult = 1f, string hitAnim = "hit_right", float jitterAmt = 0.06f)
+        public void SetFormationSlot(int slot)
         {
+            int column = slot % 8;
+            _followOffset = new Vector3((column - 3.5f) * 1.55f, 0f, -3.2f - (slot / 8) * 1.7f);
+            _bridgeLane = Mathf.Clamp((column - 3.5f) * 0.8f, -2.48f, 2.48f);
+        }
+
+        public void SetOrder(ArmyOrder order)
+        {
+            _order = order;
+            if (order == ArmyOrder.Hold && !_hasCustomFormation) _homePos = transform.position;
+            if (order != ArmyOrder.Hold) _hasCustomFormation = false;
+            _senseTimer = (_seed * 7 % 13) * 0.01f;
+            _enemy = null;
+        }
+
+        private BattleSoldier SenseEnemy(float dt)
+        {
+            _senseTimer -= dt;
+            if (_senseTimer > 0f && (_enemy == null || _enemy.IsAlive)) return _enemy;
+
+            // Stagger long-range scans (scale interval when crowds grow very large for smooth mobile FPS).
+            int totalUnits = _battle != null ? _battle.AllSoldiers.Count : 0;
+            float crowdScale = totalUnits > 220 ? Mathf.Clamp(totalUnits / 200f, 1f, 3.2f) : 1f;
+            _senseTimer = (0.115f + (_seed % 7) * 0.011f) * crowdScale;
+            float range = (Role == SoldierRole.Archer ? Mathf.Max(28f, BowRange) : (IsBoss ? 34f : 24f));
+            if (IsAlly && _order == ArmyOrder.Charge) range = BattleTerrainHeight.ActiveWorldSize * 1.5f;
+            _enemy = _battle?.Crowd?.FindOpponent(transform.position, IsAlly, range);
+            return _enemy;
+        }
+
+        public void TriggerLocalHitStop(float duration)
+        {
+            if (IsBoss && duration < 0.04f) return;
+            float clamped = Mathf.Clamp(duration, 0.04f, 0.055f);
+            if (_localHitStopTimer <= 0f)
+            {
+                _savedAnimSpeed = Mathf.Max(0.25f, AnimSpeed);
+                if (_anim != null && !IsUsingBat) _anim.speed = 0.02f;
+            }
+            _localHitStopTimer = Mathf.Max(_localHitStopTimer, clamped);
+        }
+
+        public bool TakeHit(Vector3 dir, float dmg, bool fromHero = false, float knockMult = 1f, string hitAnim = "hit_right", float jitterAmt = 0.06f, ItemTier attackerWeaponTier = ItemTier.T2, bool isHeavy = false)
+        {
+            LastBlockResult = BlockResult.None;
             if (!IsAlive) return false;
+            Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
+            Vector3 knockDirN = flatDir.sqrMagnitude > 0.0001f ? flatDir.normalized : -transform.forward;
+
+            // --- Frontal Block, Shield Poise & Weapon-vs-Shield Tier Guard Break ---
+            if (!IsMounted && _guardBrokenTimer <= 0f && _knockdownPhase == 0 && !_pendingAttack && !_pendingArrow)
+            {
+                bool canShieldBlock = _movesetKind == WeaponMovesetKind.OneHandShield && _currentState is "idle" or "walk" or "charge" or "guard_up" or "guard_hit";
+                bool canParry = _movesetKind is WeaponMovesetKind.TwoHandHeavy or WeaponMovesetKind.Polearm && _currentState is "idle" or "guard_up" or "guard_hit";
+                bool frontal = Vector3.Dot(transform.forward, -knockDirN) >= 0.35f;
+                if (frontal && (canShieldBlock || canParry))
+                {
+                    int defTier = canShieldBlock ? Mathf.Max(1, (int)ShieldTier) : Mathf.Max(1, (int)WeaponTier);
+                    int tierDelta = (int)attackerWeaponTier - defTier;
+                    float poiseCost;
+                    if (tierDelta >= 2 || (isHeavy && tierDelta >= 1))
+                        poiseCost = 999f; // Instant guard break from high-tier dominance or heavy+tier advantage!
+                    else if (isHeavy)
+                        poiseCost = tierDelta < 0 ? 45f : 65f;
+                    else if (tierDelta >= 1)
+                        poiseCost = 42f;
+                    else if (tierDelta == 0)
+                        poiseCost = 22f;
+                    else
+                        poiseCost = 12f;
+
+                    _guardPoise -= poiseCost;
+                    _guardRegenDelay = 2.2f;
+
+                    if (_guardPoise <= 0f)
+                    {
+                        LastBlockResult = BlockResult.GuardBreak;
+                        _guardPoise = 0f;
+                        _guardBrokenTimer = 1.25f;
+                        _guardHitAnimTimer = 0f;
+                        dmg *= 0.85f;
+                        knockMult *= 1.15f;
+                    }
+                    else
+                    {
+                        LastBlockResult = BlockResult.Blocked;
+                        dmg *= canShieldBlock ? 0.25f : 0.45f;
+                        if (_customDefense > 0f) dmg *= 100f / (100f + _customDefense);
+                        Hp -= dmg;
+                        if (Hp > 0f)
+                        {
+                            _knockVel = knockDirN * (7.4f * (IsBoss ? 0.20f : 0.45f) * knockMult);
+                            _guardHitAnimTimer = 0.22f;
+                            _actionLockTimer = Mathf.Max(_actionLockTimer, 0.16f);
+                            if (fromHero) _hero?.ReleaseAttackSlot(this);
+                            PlayState("guard_hit", 0.04f, true);
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            if (_customDefense > 0f) dmg *= 100f / (100f + _customDefense);
             Hp -= dmg;
             bool lethal = Hp <= 0f;
-            Vector3 flatDir = new Vector3(dir.x, 0f, dir.z);
-            float knockScale = (IsBoss ? 0.22f : 1.0f) * knockMult * (lethal ? 1.25f : 1.0f);
-            if (flatDir.sqrMagnitude > 0.0001f)
-            {
-                _knockVel = flatDir.normalized * (5.2f * knockScale);
-            }
+            float knockScale = (IsBoss ? 0.24f : 1.0f) * knockMult * (lethal ? 1.35f : 1.0f);
+            _knockVel = knockDirN * (7.4f * knockScale);
             TriggerHitFlash();
             if (!IsUsingBat && _visualRoot != null && jitterAmt > 0.005f)
             {
-                _jitterTimer = 0.11f;
+                _jitterTimer = 0.09f;
                 _jitterAmp = jitterAmt * (IsBoss ? 0.65f : 1.0f) * (lethal ? 1.2f : 1.0f);
-                _jitterDir = flatDir.sqrMagnitude > 0.001f ? Vector3.Cross(Vector3.up, flatDir.normalized) : transform.right;
+                _jitterDir = Vector3.Cross(Vector3.up, knockDirN);
             }
 
             if (lethal)
@@ -1438,10 +2400,43 @@ namespace RiverMarch.Combat
                 IsAlive = false;
                 _pendingAttack = false;
                 _pendingArrow = false;
+                _knockdownPhase = 0;
+                _hero?.ReleaseAttackSlot(this);
                 if (_bossTrail != null) _bossTrail.emitting = false;
-                _deathTimer = IsBoss ? 9f : 7f;
-                PlayState("fall", 0.06f, true);
-                if (IsBoss) _battle?.NotifyBossDefeated(this);
+                if (IsBoss)
+                {
+                    _deathTimer = 3.6f;
+                    PlayState("fall", 0.06f, true);
+                    _battle?.NotifyBossDefeated(this);
+                }
+                else if (isHeavy || knockMult >= 1.45f)
+                {
+                    // Heavy/finisher/mounted-charge kills keep the punchy parabolic launch + tumble
+                    _launchingDeath = true;
+                    _deathFading = false;
+                    _deathAirY = 0.04f;
+                    _deathVelY = Random.Range(4.8f, 6.6f) * Mathf.Clamp(knockMult, 0.85f, 1.35f);
+                    _knockVel = knockDirN * (Random.Range(6.8f, 9.6f) * Mathf.Clamp(knockMult, 0.85f, 1.40f));
+                    _deathTumbleAxis = transform.InverseTransformDirection(Vector3.Cross(Vector3.up, knockDirN)).normalized;
+                    if (_deathTumbleAxis.sqrMagnitude < 0.01f) _deathTumbleAxis = Vector3.right;
+                    _deathTumbleSpeed = Random.Range(440f, 620f);
+                    _deathTumbleAngle = 0f;
+                    _deathFadeTimer = 0.72f;
+                    _deathTimer = 2.6f;
+                    PlayState("hit_down", 0.03f, true);
+                }
+                else
+                {
+                    // Standard kills diversify across all 6 Kevin Iglesias CombatDeath01~06 animations!
+                    string[] deaths = { "fall", "fall_2", "fall_3", "fall_4", "fall_5", "fall_6" };
+                    string chosen = deaths[Mathf.Abs(_seed + Mathf.RoundToInt(Time.time * 13f)) % deaths.Length];
+                    _launchingDeath = false;
+                    _deathFading = false;
+                    _knockVel = knockDirN * Random.Range(2.4f, 4.0f);
+                    _deathTimer = 2.6f;
+                    PlayState(chosen, 0.06f, true);
+                }
+                Dismount();
                 return true;
             }
 
@@ -1451,9 +2446,29 @@ namespace RiverMarch.Combat
                 {
                     _pendingAttack = false;
                     _pendingArrow = false;
+                    _hero?.ReleaseAttackSlot(this);
                 }
-                _actionLockTimer = Mathf.Max(_actionLockTimer, fromHero ? (0.28f * Mathf.Clamp(knockMult, 0.9f, 1.45f)) : 0.18f);
-                PlayState(string.IsNullOrEmpty(hitAnim) ? "hit_right" : hitAnim, 0.05f, true);
+                // Guard-break by heavy attack or unblocked heavy strike triggers 3-stage Knockdown01 recovery!
+                bool shouldKnockdown = !IsMounted && _knockdownPhase == 0
+                    && ((LastBlockResult == BlockResult.GuardBreak && isHeavy)
+                        || (LastBlockResult == BlockResult.None && isHeavy && fromHero));
+                if (shouldKnockdown)
+                {
+                    _knockdownPhase = 1;
+                    _knockdownTimer = 0.65f;
+                    _actionLockTimer = 2.4f;
+                    PlayState("knockdown_fall", 0.05f, true);
+                }
+                else if (LastBlockResult == BlockResult.GuardBreak)
+                {
+                    _actionLockTimer = Mathf.Max(_actionLockTimer, 1.25f);
+                    PlayState("stun", 0.05f, true);
+                }
+                else
+                {
+                    _actionLockTimer = Mathf.Max(_actionLockTimer, fromHero ? (0.30f * Mathf.Clamp(knockMult, 0.9f, 1.45f)) : 0.18f);
+                    PlayState(string.IsNullOrEmpty(hitAnim) ? "hit_right" : hitAnim, 0.05f, true);
+                }
             }
             return false;
         }
@@ -1477,9 +2492,38 @@ namespace RiverMarch.Combat
 
         private void TriggerHitFlash()
         {
-            _flashTimer = 0.11f;
+            _flashTimer = 0.07f;
             _flashing = true;
             if (!IsUsingBat) ApplyShaderProperties(1f);
+        }
+
+        private WeaponMovesetKind _movesetKind = WeaponMovesetKind.OneHandBlade;
+
+        public void ApplyWeaponMoveset(WeaponMovesetKind kind)
+        {
+            _movesetKind = kind;
+            if (kind == WeaponMovesetKind.OneHandShield && ShieldTier == 0) ShieldTier = ItemTier.T2;
+            if (_anim == null || !_anim.isHuman) return;
+            var lib = WeaponMovesetLibrary.Load();
+            var def = lib != null ? lib.Get(kind) : null;
+            if (def != null && def.overrideController != null)
+            {
+                AnimatorHotSwap.Swap(_anim, def.overrideController);
+            }
+            SyncUpperBodyAdvanceLayer(_currentState, 0f);
+        }
+
+        public void ApplyFactionTint(bool isAlly)
+        {
+            if (_usesSoldierShader || _renderers == null || _mpb == null) return;
+            Color tint = isAlly ? new Color(0.76f, 0.98f, 0.94f, 1f) : new Color(1.0f, 0.72f, 0.68f, 1f);
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                if (_origColors[i] == null) continue;
+                for (int m = 0; m < _origColors[i].Length; m++)
+                    _origColors[i][m] = Color.Lerp(_origColors[i][m], tint, 0.48f);
+            }
+            ApplyShaderProperties(HitFlash01);
         }
 
         private void ApplyShaderProperties(float flash01)
@@ -1498,7 +2542,7 @@ namespace RiverMarch.Combat
                 return;
             }
 
-            // Fallback for multi-material URP/Lit boss general prefabs
+            // Fallback for multi-material URP/Lit boss/specialist prefabs: pure-white emission flash
             for (int i = 0; i < _renderers.Length; i++)
             {
                 Renderer r = _renderers[i];
@@ -1508,13 +2552,16 @@ namespace RiverMarch.Combat
                     if (flash01 > 0.01f)
                     {
                         _mpb.Clear();
-                        Color bright = Color.Lerp(_origColors[i][m], new Color(1.65f, 1.50f, 1.25f, 1f), flash01 * 0.78f);
+                        Color bright = Color.Lerp(_origColors[i][m], Color.white, flash01 * 0.85f);
                         _mpb.SetColor("_BaseColor", bright);
+                        _mpb.SetColor("_EmissionColor", Color.white * (flash01 * 2.4f));
                         r.SetPropertyBlock(_mpb, m);
                     }
                     else
                     {
-                        r.SetPropertyBlock(null, m);
+                        _mpb.Clear();
+                        _mpb.SetColor("_BaseColor", _origColors[i][m]);
+                        r.SetPropertyBlock(_mpb, m);
                     }
                 }
             }
@@ -1527,42 +2574,108 @@ namespace RiverMarch.Combat
                 _flashTimer -= Time.unscaledDeltaTime;
                 if (_flashTimer <= 0f)
                 {
+                    _flashTimer = 0f;
                     _flashing = false;
                     if (!IsUsingBat) ApplyShaderProperties(0f);
                 }
-                else if (!IsUsingBat && _usesSoldierShader)
+                else if (!IsUsingBat)
                 {
                     ApplyShaderProperties(HitFlash01);
                 }
             }
 
+            // Local Animator.speed hit-stop (decayed in unscaled time, independent of global Time.timeScale)
+            float dt = Time.deltaTime;
+            bool frozenByHitStop = false;
+            if (_localHitStopTimer > 0f)
+            {
+                _localHitStopTimer -= Time.unscaledDeltaTime;
+                if (_localHitStopTimer <= 0f)
+                {
+                    _localHitStopTimer = 0f;
+                    if (_anim != null && !IsUsingBat) _anim.speed = _savedAnimSpeed;
+                }
+                else
+                {
+                    frozenByHitStop = true;
+                    if (_anim != null && !IsUsingBat) _anim.speed = 0.02f;
+                }
+            }
+
             // High-frequency unscaled-time hit jitter so struck enemies visibly rattle during hit-stop!
-            if (_jitterTimer > 0f && _visualRoot != null)
+            if (_jitterTimer > 0f && _visualRoot != null && !_launchingDeath && !_deathFading)
             {
                 _jitterTimer -= Time.unscaledDeltaTime;
                 if (_jitterTimer <= 0f || IsUsingBat)
                 {
                     _jitterTimer = 0f;
-                    _visualRoot.transform.localPosition = _visualBaseLocalPos;
+                    _visualRoot.transform.localPosition = _visualBaseLocalPos + (IsMounted ? Vector3.up * .96f : Vector3.zero);
                 }
                 else
                 {
-                    float fade = _jitterTimer / 0.11f;
-                    float wave = Mathf.Sin(Time.unscaledTime * 115f + _seed * 2.1f);
+                    float fade = _jitterTimer / 0.09f;
+                    float wave = Mathf.Sin(Time.unscaledTime * 120f + _seed * 2.1f);
                     Vector3 worldOff = _jitterDir * (wave * _jitterAmp * fade);
-                    _visualRoot.transform.localPosition = _visualBaseLocalPos + transform.InverseTransformVector(worldOff);
+                    _visualRoot.transform.localPosition = _visualBaseLocalPos + (IsMounted ? Vector3.up * .96f : Vector3.zero) + transform.InverseTransformVector(worldOff);
                 }
             }
 
-            float dt = Time.deltaTime;
-            AnimStateTime += dt;
+            if (!frozenByHitStop) AnimStateTime += dt;
+            if (_riderSwingTime > 0) _riderSwingTime -= dt;
             if (!IsAlive)
             {
+                if (_launchingDeath)
+                {
+                    _deathVelY -= 18.5f * dt;
+                    _deathAirY += _deathVelY * dt;
+                    _deathTumbleAngle += _deathTumbleSpeed * dt;
+                    if (_knockVel.sqrMagnitude > 0.02f)
+                    {
+                        MoveAndGround(transform.position + _knockVel * dt);
+                        _knockVel *= Mathf.Exp(-1.6f * dt);
+                    }
+                    if (_visualRoot != null)
+                    {
+                        _visualRoot.transform.localPosition = _visualBaseLocalPos + Vector3.up * Mathf.Max(0f, _deathAirY);
+                        _visualRoot.transform.localRotation = Quaternion.AngleAxis(_deathTumbleAngle, _deathTumbleAxis);
+                    }
+                    if (_deathAirY <= 0f)
+                    {
+                        _deathAirY = 0f;
+                        _launchingDeath = false;
+                        _deathFading = true;
+                        _knockVel *= 0.30f;
+                    }
+                    return;
+                }
+
+                if (_deathFading)
+                {
+                    _deathFadeTimer -= dt;
+                    if (_knockVel.sqrMagnitude > 0.02f)
+                    {
+                        MoveAndGround(transform.position + _knockVel * dt);
+                        _knockVel *= Mathf.Exp(-10.5f * dt);
+                    }
+                    float sink01 = 1f - Mathf.Clamp01(_deathFadeTimer / 0.72f);
+                    if (_visualRoot != null)
+                    {
+                        _visualRoot.transform.localPosition = _visualBaseLocalPos + Vector3.down * (sink01 * 0.95f);
+                        float sc = Mathf.Lerp(1f, 0.72f, sink01);
+                        _visualRoot.transform.localScale = Vector3.one * sc;
+                    }
+                    if (_deathFadeTimer <= 0f)
+                    {
+                        gameObject.SetActive(false);
+                    }
+                    return;
+                }
+
                 _deathTimer -= dt;
                 if (_knockVel.sqrMagnitude > 0.05f)
                 {
                     MoveAndGround(transform.position + _knockVel * dt);
-                    _knockVel = Vector3.Lerp(_knockVel, Vector3.zero, 7f * dt);
+                    _knockVel *= Mathf.Exp(-8.5f * dt);
                 }
                 if (_deathTimer <= 0f)
                 {
@@ -1574,7 +2687,7 @@ namespace RiverMarch.Combat
             if (_knockVel.sqrMagnitude > 0.05f)
             {
                 MoveAndGround(transform.position + _knockVel * dt);
-                _knockVel = Vector3.Lerp(_knockVel, Vector3.zero, 9f * dt);
+                _knockVel *= Mathf.Exp(-10.5f * dt);
             }
 
             if (_pendingAttack)
@@ -1596,6 +2709,45 @@ namespace RiverMarch.Combat
                 }
             }
 
+            if (_guardRegenDelay > 0f) _guardRegenDelay -= dt;
+            else if (_guardPoise < 100f && _guardBrokenTimer <= 0f)
+                _guardPoise = Mathf.Min(100f, _guardPoise + 24f * dt);
+
+            if (_guardBrokenTimer > 0f)
+            {
+                _guardBrokenTimer -= dt;
+                if (_guardBrokenTimer <= 0f && _guardPoise <= 0f) _guardPoise = 60f;
+            }
+            if (_guardHitAnimTimer > 0f) _guardHitAnimTimer -= dt;
+
+            // 3-stage Knockdown01 recovery: Fall -> Ground -> StandUp
+            if (_knockdownPhase > 0)
+            {
+                _knockdownTimer -= dt;
+                if (_knockdownTimer <= 0f)
+                {
+                    if (_knockdownPhase == 1)
+                    {
+                        _knockdownPhase = 2;
+                        _knockdownTimer = 0.72f;
+                        PlayState("knockdown_ground", 0.08f, true);
+                    }
+                    else if (_knockdownPhase == 2)
+                    {
+                        _knockdownPhase = 3;
+                        _knockdownTimer = 0.95f;
+                        PlayState("knockdown_standup", 0.08f, true);
+                    }
+                    else
+                    {
+                        _knockdownPhase = 0;
+                        _actionLockTimer = 0f;
+                        PlayState("idle", 0.14f, true);
+                    }
+                }
+                return;
+            }
+
             if (_attackCooldown > 0f) _attackCooldown -= dt;
             if (_actionLockTimer > 0f)
             {
@@ -1604,8 +2756,7 @@ namespace RiverMarch.Combat
                 return;
             }
 
-            float searchRange = Role == SoldierRole.Archer ? 28f : (IsBoss ? 34f : 24f);
-            BattleSoldier enemy = _battle != null ? _battle.FindNearestSoldier(transform.position, !IsAlly, searchRange) : null;
+            BattleSoldier enemy = SenseEnemy(dt);
             Transform combatTarget = enemy != null ? enemy.transform : null;
             bool targetingHero = false;
 
@@ -1613,7 +2764,7 @@ namespace RiverMarch.Combat
             {
                 float heroDistSq = (_hero.transform.position - transform.position).sqrMagnitude;
                 float enemyDistSq = enemy != null ? (enemy.transform.position - transform.position).sqrMagnitude : float.MaxValue;
-                float heroAggro = Role == SoldierRole.Archer ? 26f : (IsBoss ? 28f : 18f);
+                float heroAggro = Role == SoldierRole.Archer ? BowRange : (IsBoss ? 28f : 18f);
                 if (heroDistSq < enemyDistSq && heroDistSq < heroAggro * heroAggro)
                 {
                     combatTarget = _hero.transform;
@@ -1627,30 +2778,50 @@ namespace RiverMarch.Combat
                 Vector3 toTarget = combatTarget.position - transform.position;
                 toTarget.y = 0f;
                 float dist = toTarget.magnitude;
-                if (dist >= 6.5f && dist <= 22.5f && _attackCooldown <= 0f)
+                int kit = Loadout;
+                bool mobile = kit == 6 && IsMounted;
+                float minimum = kit == 7 ? 9f : mobile ? 3f : 6.5f;
+                if (mobile && dist > .05f && dist < BowRange && _order == ArmyOrder.Charge)
+                {
+                    Vector3 forward = toTarget.normalized;
+                    Vector3 flank = Vector3.Cross(Vector3.up,forward) * ((_seed & 1) == 0 ? 1 : -1);
+                    Vector3 path = (flank + forward * Mathf.Clamp((dist - BowRange * .7f) / 5f,-2f,1f)).normalized;
+                    MoveAndGround(transform.position + path * (6.4f * dt));
+                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(path), 7f * dt);
+                    _aiHorse.UpdatePose(6.4f,0,0,false);
+                    if (_attackCooldown > 0f || dist < minimum) { PlayState("charge",.12f,false); return; }
+                }
+                if (dist >= minimum && dist <= BowRange && _attackCooldown <= 0f)
                 {
                     if (dist > 0.05f) transform.rotation = Quaternion.LookRotation(toTarget / dist);
                     _pendingArrow = true;
-                    _pendingWindup = 0.95f;
+                    _pendingWindup = kit == 7 ? 1.65f : kit == 3 ? .62f : mobile ? .42f : .72f;
                     _pendingArrowPos = combatTarget.position + Vector3.up * 0.1f;
-                    _actionLockTimer = 1.15f;
-                    _attackCooldown = Random.Range(2.9f, 4.1f);
+                    _pendingArrowTargetHero = targetingHero;
+                    _pendingArrowTargetSoldier = enemy;
+                    _actionLockTimer = _pendingWindup + .2f;
+                    _attackCooldown = Profile.Reach >= 6f ? Profile.Interval * 1.65f : Random.Range(1.9f, 2.7f);
+                    if (IsMounted) _aiHorse.UpdatePose(0,0,0,false);
                     PlayState("bow_draw", 0.08f, true);
-                    _battle?.Feedback?.SpawnTelegraphRing(_pendingArrowPos, 1.65f, 0.95f, new Color(1f, 0.28f, 0.14f, 0.92f));
+                    if (SourceTroopKind == TroopKind.Catapult || kit == 7)
+                        _battle?.Feedback?.SpawnTelegraphRing(_pendingArrowPos, SourceTroopKind == TroopKind.Catapult ? 3.6f : 2.4f, _pendingWindup + (SourceTroopKind == TroopKind.Catapult ? 1.85f : 0f), new Color(1f, 0.28f, 0.14f, 0.92f));
                     return;
                 }
+                if (kit == 7 && dist <= BowRange) { PlayState("idle",.12f,false); return; }
                 if (dist < 7.0f)
                 {
                     Vector3 away = dist > 0.05f ? -toTarget / dist : Vector3.forward;
                     Vector3 sep = ComputeSeparation();
                     Vector3 moveDir = (away + sep * 0.5f).normalized;
                     MoveAndGround(transform.position + moveDir * (3.6f * dt));
+                    if (IsMounted) _aiHorse.UpdatePose(3.6f,0,0,false);
                     transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(moveDir), 8f * dt);
                     PlayState("charge", 0.12f, false);
                     return;
                 }
-                if (dist <= 20.5f)
+                if (dist <= BowRange * .93f)
                 {
+                    if (IsMounted) _aiHorse.UpdatePose(0,0,0,false);
                     if (dist > 0.05f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(toTarget / dist), 8f * dt);
                     PlayState("guard_up", 0.14f, false);
                     return;
@@ -1660,31 +2831,41 @@ namespace RiverMarch.Combat
             Vector3 desiredPos = _homePos;
             bool sprinting = false;
 
-            if (IsAlly)
+            SiegeController siege = _battle != null ? _battle.ActiveSiege : null;
+            if (IsAlly || (_order == ArmyOrder.Hold && _battle?.Tactical?.IsLabBattle == true))
             {
-                if (_order == ArmyOrder.Charge && combatTarget != null)
+                if (_order == ArmyOrder.Charge)
                 {
-                    desiredPos = combatTarget.position;
-                    sprinting = true;
+                    if (siege != null && (combatTarget == null || (combatTarget.position - transform.position).sqrMagnitude > 11f * 11f))
+                    {
+                        desiredPos = siege.GetObjectiveFor(this, _homePos, _bridgeLane);
+                        sprinting = true;
+                    }
+                    else if (combatTarget != null)
+                    {
+                        desiredPos = combatTarget.position;
+                        sprinting = true;
+                    }
                 }
                 else if (_order == ArmyOrder.Follow && _hero != null && _hero.IsAlive)
                 {
-                    if (combatTarget != null && (combatTarget.position - transform.position).sqrMagnitude < 6.5f * 6.5f)
+                    Vector3 slot = _hero.transform.position + _battle.FormationFacing * _followOffset;
+                    if (Mathf.Abs(_hero.transform.position.x) < BattleTerrainHeight.BridgeHalfWidth &&
+                        Mathf.Abs(slot.z - BattleTerrainHeight.BridgeCenterZ) < BattleTerrainHeight.BridgeHalfLength)
+                        slot.x = _bridgeLane;
+                    if (combatTarget != null && (combatTarget.position - slot).sqrMagnitude < 6.5f * 6.5f)
                     {
                         desiredPos = combatTarget.position;
                         sprinting = true;
                     }
                     else
                     {
-                        float angle = (_seed % 12 - 5.5f) * 0.28f;
-                        int rank = _seed / 12;
-                        Vector3 offset = _hero.transform.rotation * new Vector3(Mathf.Sin(angle) * 5.2f, 0f, -2.6f - rank * 2.1f);
-                        desiredPos = _hero.transform.position + offset;
+                        desiredPos = slot;
                     }
                 }
                 else
                 {
-                    if (combatTarget != null && (combatTarget.position - transform.position).sqrMagnitude < 10.5f * 10.5f)
+                    if (combatTarget != null && (combatTarget.position - _homePos).sqrMagnitude < 4.5f * 4.5f)
                     {
                         desiredPos = combatTarget.position;
                         sprinting = true;
@@ -1697,7 +2878,21 @@ namespace RiverMarch.Combat
             }
             else
             {
-                if (combatTarget != null)
+                if (siege != null)
+                {
+                    Vector3 obj = siege.GetObjectiveFor(this, _homePos, _bridgeLane);
+                    if (combatTarget != null && (combatTarget.position - obj).sqrMagnitude < 10.5f * 10.5f && siege.IsSegmentClear(transform.position, combatTarget.position, 0.5f))
+                    {
+                        desiredPos = combatTarget.position;
+                        sprinting = Role != SoldierRole.Archer;
+                    }
+                    else
+                    {
+                        desiredPos = obj;
+                        sprinting = (obj - transform.position).sqrMagnitude > 6f * 6f;
+                    }
+                }
+                else if (combatTarget != null)
                 {
                     desiredPos = combatTarget.position;
                     sprinting = Role != SoldierRole.Archer;
@@ -1709,18 +2904,34 @@ namespace RiverMarch.Combat
                 }
             }
 
-            // Check melee attack range (with readable windup for Perfect Parry)
-            if (Role != SoldierRole.Archer && combatTarget != null)
+            // TotalWarSimulator-inspired ESCAPING/Breakthrough rule:
+            // Charging cavalry NEVER stop dead at 3.1m melee range to duel — they MUST execute RunAiCharge pass-through!
+            bool cavalryBreakthrough = IsMounted && _order == ArmyOrder.Charge && _aiMount != null;
+            if (!cavalryBreakthrough && Role != SoldierRole.Archer && combatTarget != null && (!IsAlly || sprinting))
             {
                 Vector3 toTarget = combatTarget.position - transform.position;
                 toTarget.y = 0f;
                 float dist = toTarget.magnitude;
-                float meleeRange = IsBoss ? 2.65f : (Role == SoldierRole.Spearman ? 2.85f : 2.15f);
+                float meleeRange = Loadout == 4 ? Profile.Reach : SourceTroopKind == TroopKind.Lancer ? 3.1f : IsBoss ? 2.65f : (Role == SoldierRole.Spearman ? 2.85f : 2.15f);
+                if (!targetingHero || IsBoss) _hero?.ReleaseAttackSlot(this);
                 if (dist <= meleeRange)
                 {
                     if (dist > 0.05f)
                     {
                         transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(toTarget / dist), 11f * dt);
+                    }
+                    // Cap simultaneous enemy attackers targeting the hero to 3 so the player isn't dogpiled
+                    bool canClaimHero = !targetingHero || IsBoss || _hero == null || _hero.TryClaimAttackSlot(this);
+                    if (!canClaimHero)
+                    {
+                        // Circle patiently along outer perimeter ring around hero
+                        Vector3 radial = dist > 0.05f ? (-toTarget / dist) : -transform.forward;
+                        Vector3 tangent = Vector3.Cross(Vector3.up, radial) * ((_seed & 1) == 0 ? 1f : -1f);
+                        float ringPush = dist < 2.65f ? 1.0f : -0.4f;
+                        Vector3 orbitDir = (tangent * 0.8f + radial * ringPush + ComputeSeparation() * 0.5f).normalized;
+                        MoveAndGround(transform.position + orbitDir * (2.6f * dt));
+                        PlayState("walk", 0.14f, false);
+                        return;
                     }
                     if (_attackCooldown <= 0f)
                     {
@@ -1747,9 +2958,7 @@ namespace RiverMarch.Combat
                             _pendingWindup = IsBoss ? 0.34f : (Role == SoldierRole.Spearman ? 0.32f : 0.30f);
                             _actionLockTimer = IsBoss ? 0.66f : 0.58f;
                             _attackCooldown = IsBoss ? Random.Range(1.05f, 1.45f) : Random.Range(1.15f, 1.85f);
-                            string swing = Role == SoldierRole.Spearman
-                                ? "spear_thrust"
-                                : (((_seed + _bossAttackCount) % 3) switch { 0 => "right", 1 => "left", _ => "up" });
+                            string swing = MeleeMotion();
                             PlayState(swing, 0.08f, true);
                             if (_bossTrail != null) _bossTrail.emitting = true;
                             // Crisp weapon-tip parry glint when attacking the hero!
@@ -1768,34 +2977,162 @@ namespace RiverMarch.Combat
                 }
             }
 
-            // Funnel onto the arched bridge when crossing the creek near center
-            float bz = BattleTerrainHeight.BridgeCenterZ;
-            bool crossingCreek = (transform.position.z - bz) * (desiredPos.z - bz) < 0f;
-            if (crossingCreek && Mathf.Abs(transform.position.x) < 6.8f && Mathf.Abs(transform.position.z - bz) > 2.2f)
+            // Open-field AI cavalry cycle-charge kinematics (drops cleanly to waypoint logic on bridges/siege)
+            if (IsMounted && _aiMount != null)
             {
-                desiredPos = new Vector3(Mathf.Clamp(transform.position.x * 0.42f, -2.1f, 2.1f), 0f, bz);
+                float hNow = BattleTerrainHeight.SampleGroundHeight(transform.position.x, transform.position.z);
+                Vector3 mf = _aiMount.Forward;
+                float hAhead = BattleTerrainHeight.SampleGroundHeight(transform.position.x + mf.x * 1.4f, transform.position.z + mf.z * 1.4f);
+                _aiMount.Tick(dt, (hAhead - hNow) / 1.4f);
+                // Predictive timeToCollision lateral wedge steering ONLY against friendly cavalry ahead
+                // (ported from unity-movement-ai CollisionAvoidance.cs so rear ranks fan out instead of spinning/piling up!)
+                Vector2 wedgeSteer = ComputeFriendlyCavalryWedgeSteer(mf, dt);
+                Vector3 cPos = transform.position;
+                bool wantSwing = false;
+                bool handled = _order == ArmyOrder.Charge && _aiMount.RunAiCharge(
+                    ref cPos, desiredPos, combatTarget != null, 5.2f * _unitSpeedMult,
+                    wedgeSteer, (hAhead - hNow) / 1.4f, (_seed % 2 == 0) ? 1f : -1f,
+                    dt, _unitSpeedMult, out wantSwing);
+                if (handled)
+                {
+                    MoveAndGround(cPos);
+                    transform.rotation = Quaternion.Euler(0f, _aiMount.Yaw * Mathf.Rad2Deg, 0f);
+                    _aiHorse.UpdatePose(_aiMount.Speed, _aiMount.Bank, _aiMount.Lean, false);
+                    PlayState("ride_legs", 0.14f, false);
+
+                    // Throttled & distance-culled hoof dust trail during high-speed cavalry charge
+                    if (_aiMount.Speed > 8.5f && _battle?.Feedback != null)
+                    {
+                        _hoofDustTimer -= dt;
+                        if (_hoofDustTimer <= 0f)
+                        {
+                            _hoofDustTimer = 0.48f + (_seed % 5) * 0.06f;
+                            if (_battle.Feedback.IsNearCamera(transform.position, 42f))
+                                _battle.Feedback.EmitDust(transform.position - mf * 0.9f, 1, 0.78f);
+                        }
+                    }
+
+                    // Multi-target sweeping cavalry pass-through impact: query 3x3 spatial grid (d <= 2.15m < CellSize 2.2m)
+                    if (_aiMount.Speed > 5.5f && _aiMount.ChargeCooldown <= 0f && _battle != null)
+                    {
+                        Vector3 rVel = _aiMount.Velocity;
+                        bool anyChargeHit = false;
+                        if (!IsAlly && _hero != null && _hero.IsAlive && (_hero.transform.position - transform.position).sqrMagnitude <= 2.45f * 2.45f)
+                        {
+                            ChargeImpactResult hcr = MountKinematics.ResolveChargeContact(
+                                _aiMount, IsElite, _hero.IsMounted, false, false, 1,
+                                transform.position, rVel, _hero.transform.position, Vector3.zero, _hero.transform.forward, _hero.HeroArmor,
+                                applyCooldown: false);
+                            if (hcr.Hit)
+                            {
+                                anyChargeHit = true;
+                                _hero.TakeDamage(transform.position, Mathf.Min(hcr.Damage, 26f), isProjectile: false, attacker: this);
+                                _battle.Feedback?.EmitDust(_hero.transform.position, 6, 1.20f, priority: true);
+                                _battle.Audio?.PlayBackgroundClashAt(_hero.transform.position);
+                            }
+                        }
+                        List<BattleSoldier> candidates;
+                        if (_battle.Crowd != null)
+                        {
+                            _battle.Crowd.CollectNearbyEnemies(transform.position, IsAlly, 2.2f, s_chargeCandidates);
+                            candidates = s_chargeCandidates;
+                        }
+                        else
+                        {
+                            candidates = _battle.AllSoldiers;
+                        }
+                        int neighborCount = Mathf.Max(1, Mathf.Min(6, candidates.Count));
+                        int hitCount = 0;
+                        for (int si = 0; si < candidates.Count && hitCount < 3; si++)
+                        {
+                            BattleSoldier s = candidates[si];
+                            if (s == null || !s.IsAlive || s.IsAlly == IsAlly) continue;
+                            if ((s.transform.position - transform.position).sqrMagnitude > 2.2f * 2.2f) continue;
+                            bool braced = s.Role == SoldierRole.Spearman && s.CurrentOrder == ArmyOrder.Hold;
+                            ChargeImpactResult cr = MountKinematics.ResolveChargeContact(
+                                _aiMount, IsElite, s.IsMounted, s.IsElite, braced, neighborCount,
+                                transform.position, rVel, s.transform.position, s.Velocity, s.transform.forward, s.Armor,
+                                applyCooldown: false);
+                            if (cr.Hit)
+                            {
+                                anyChargeHit = true;
+                                hitCount++;
+                                float hitDmg = cr.Damage * (Loadout is 4 or 5 ? 1.30f : 1.05f);
+                                float kMult = s.IsMounted ? 1.45f : 2.85f;
+                                // V-shaped bow-wave knockback: part infantry left & right like a ship cutting water!
+                                Vector3 mRight = new(mf.z, 0f, -mf.x);
+                                float sideSign = Vector3.Dot(s.transform.position - transform.position, mRight) >= 0f ? 1f : -1f;
+                                Vector3 plowDir = (mf * 0.72f + mRight * (sideSign * 0.69f)).normalized;
+                                s.TakeHit(plowDir, hitDmg, false, kMult, "hit_down", 0.14f, attackerWeaponTier: WeaponTier, isHeavy: true);
+                                if (_battle.Feedback != null && _battle.Feedback.IsNearCamera(s.transform.position, 55f))
+                                {
+                                    _battle.Feedback.EmitDust(s.transform.position, 3, 1.15f);
+                                    _battle.Feedback.EmitSparks((transform.position + s.transform.position) * 0.5f + Vector3.up * 1.1f, new Color(1f, 0.85f, 0.45f), 3);
+                                }
+                                _battle.Audio?.PlayMaterialHitAt(s.Armor, false, false, s.transform.position);
+                                if (cr.Unseat && !IsBoss && IsMounted)
+                                {
+                                    Dismount();
+                                    break;
+                                }
+                            }
+                        }
+                        if (anyChargeHit) _aiMount.CommitChargeCooldown(0.12f);
+                    }
+
+                    if (IsMounted && wantSwing && _attackCooldown <= 0f && combatTarget != null)
+                    {
+                        _attackCooldown = 1.0f;
+                        _pendingAttack = true;
+                        _pendingWindup = 0.22f;
+                        _pendingTargetHero = targetingHero;
+                        _pendingTargetSoldier = enemy;
+                        _bossAttackCount++;
+                        _riderSwingTime = .46f;
+                        PlayState(MeleeMotion(), 0.06f, true);
+                    }
+                    return;
+                }
             }
 
-            Vector3 toDest = desiredPos - transform.position;
-            toDest.y = 0f;
-            float destDist = toDest.magnitude;
-            if (destDist > 1.35f)
+            if (BattleTerrainHeight.HasRiverAndBridge && !BattleTerrainHeight.ExpandedField)
             {
-                Vector3 dir = toDest / destDist;
-                Vector3 sep = ComputeSeparation();
-                Vector3 moveDir = dir + sep * 0.65f;
-                moveDir.y = 0f;
-                if (moveDir.sqrMagnitude > 0.01f) moveDir.Normalize();
-
-                float speed = sprinting ? (IsBoss ? 4.85f : 4.35f) : 3.05f;
-                MoveAndGround(transform.position + moveDir * (speed * dt));
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(moveDir), 8f * dt);
-                PlayState(sprinting ? "charge" : "walk", 0.12f, false);
+                desiredPos = BattleTerrainHeight.BridgeWaypoint(transform.position, desiredPos, _bridgeLane);
             }
             else
             {
-                Vector3 lookDir = IsAlly ? Vector3.forward : Vector3.back;
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), 5f * dt);
+                if (BattleTerrainHeight.HasRiverAndBridge)
+                    desiredPos = BattleTerrainHeight.BridgeWaypoint(transform.position, desiredPos, _bridgeLane);
+                if (siege != null)
+                    desiredPos = siege.GetWaypoint(transform.position, desiredPos, _bridgeLane, 0.55f);
+                desiredPos = BattleTerrainHeight.WaypointAroundObstacles(transform.position, desiredPos, 0.55f);
+            }
+            Vector3 toDest = desiredPos - transform.position;
+            toDest.y = 0f;
+            float destDist = toDest.magnitude;
+            float arrival = _currentState == "idle" ? 0.62f : 0.26f;
+            if (destDist > arrival)
+            {
+                Vector3 dir = toDest / destDist;
+                Vector3 sep = ComputeSeparation();
+                Vector3 moveDir = Vector3.ClampMagnitude(dir * Mathf.Min(1f, destDist) + sep * 0.95f, 1f);
+                if (moveDir.sqrMagnitude < 0.035f)
+                {
+                    if (IsMounted) _aiHorse.UpdatePose(0,0,0,false);
+                    PlayState("idle", 0.14f, false);
+                    return;
+                }
+                float speed = (sprinting ? (IsBoss ? 4.85f : 4.35f) : 3.05f) * _unitSpeedMult;
+                MoveAndGround(transform.position + moveDir * Mathf.Min(speed * dt, destDist));
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(moveDir), 8f * dt);
+                if (IsMounted) _aiHorse.UpdatePose(speed * moveDir.magnitude, 0, 0, false);
+                PlayState(sprinting && moveDir.sqrMagnitude > 0.5f ? "charge" : "walk", 0.12f, false);
+            }
+            else
+            {
+                if (IsMounted) _aiHorse.UpdatePose(0, 0, 0, false);
+                Quaternion targetRot = _hasCustomFormation ? _formationHoldFacing : Quaternion.LookRotation(IsAlly ? Vector3.forward : Vector3.back);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 5f * dt);
                 PlayState("idle", 0.16f, false);
             }
         }
@@ -1838,7 +3175,7 @@ namespace RiverMarch.Combat
                 return;
             }
 
-            float reach = IsBoss ? 2.95f : (Role == SoldierRole.Spearman ? 3.15f : 2.45f);
+            float reach = SourceTroopKind == TroopKind.Lancer ? 3.5f : IsBoss ? 2.95f : (Role == SoldierRole.Spearman ? 3.15f : 2.45f);
             if (_pendingTargetHero && _hero != null && _hero.IsAlive)
             {
                 Vector3 d = _hero.transform.position - transform.position;
@@ -1855,10 +3192,13 @@ namespace RiverMarch.Combat
                 d.y = 0f;
                 if (d.sqrMagnitude <= reach * reach)
                 {
-                    float dmg = IsBoss ? Random.Range(28f, 38f) : Random.Range(14f, 22f);
-                    _pendingTargetSoldier.TakeHit(transform.forward, dmg);
+                    float dmg = _customDamage > 0f ? _customDamage : (IsBoss ? Random.Range(28f, 38f) : Random.Range(14f, 22f));
+                    if (_customDamage <= 0f && Loadout is 4 or 5) dmg *= Profile.Damage / 13f;
+                    if (IsMounted && (SourceTroopKind == TroopKind.Lancer || TroopKit.Armor(SourceTroopKind) == 2))
+                        dmg *= 1f + .55f * Mathf.Clamp01(_aiMount.Speed / MountKinematics.TopSpeed);
+                    _pendingTargetSoldier.TakeHit(transform.forward, dmg, attackerWeaponTier: WeaponTier, isHeavy: _pendingIsSlam);
                     _battle.EmitSparks((transform.position + _pendingTargetSoldier.transform.position) * 0.5f + Vector3.up * 1.15f, new Color(1f, 0.85f, 0.45f), 6);
-                    _battle.Audio?.PlayBackgroundClash();
+                    _battle.Audio?.PlayBackgroundClashAt(transform.position);
                 }
             }
         }
@@ -1867,16 +3207,69 @@ namespace RiverMarch.Combat
         {
             if (!IsAlive || _battle == null) return;
             Vector3 start = transform.position + Vector3.up * 1.42f + transform.forward * 0.35f;
+            bool stone = SourceTroopKind == TroopKind.Catapult;
+            bool isCrossbow = Loadout is 3 or 7;
+            bool isMountedArcher = Loadout == 6 && IsMounted;
+
+            Vector3 aimPos = _pendingArrowPos;
+            Vector3 targetVel = Vector3.zero;
+            if (_pendingArrowTargetHero && _hero != null && _hero.IsAlive)
+            {
+                aimPos = _hero.transform.position + Vector3.up * 0.9f;
+                if (_hero.IsMounted) targetVel = _hero.transform.forward * _hero.MountSpeed;
+            }
+            else if (_pendingArrowTargetSoldier != null && _pendingArrowTargetSoldier.IsAlive)
+            {
+                aimPos = _pendingArrowTargetSoldier.transform.position + Vector3.up * 0.9f;
+                targetVel = _pendingArrowTargetSoldier.Velocity;
+            }
+            _pendingArrowTargetHero = false;
+            _pendingArrowTargetSoldier = null;
+
+            float baseDist = Vector3.Distance(start, aimPos);
+            bool flatShot = !stone && (baseDist <= 28f || isCrossbow || isMountedArcher);
+            float speed = stone ? 20f : (isCrossbow ? 48f : (flatShot ? 40f : 28f));
+            float gravity = stone ? 19.5f : (flatShot ? 8.5f : 19.5f);
+            float flight = stone ? 1.85f : Mathf.Clamp(baseDist / speed, 0.18f, 1.35f);
+
+            // Lead moving targets at release time (clamped so distant cavalry don't send arrows off-map)
+            Vector3 lead = Vector3.ClampMagnitude(new Vector3(targetVel.x, 0f, targetVel.z) * flight, 14f);
+            Vector3 predicted = aimPos + lead;
+            if (baseDist > 1f)
+            {
+                Vector3 toAim = predicted - start;
+                toAim.y = 0f;
+                if (toAim.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(toAim.normalized);
+            }
+
             int count = _wave >= 3 ? 2 : 1;
-            float dist = Vector3.Distance(start, _pendingArrowPos);
-            float flight = Mathf.Clamp(dist / 15.5f, 0.55f, 1.15f);
-            float dmg = 9.5f + _wave * 1.5f;
+            float dmg = _customDamage > 0f ? _customDamage : (Profile.Reach >= 6f ? Profile.Damage * (isCrossbow ? 1.5f : 1.25f) : 11f + _wave * 1.5f);
+            float spread = flatShot ? 0.45f : 1.05f;
             for (int i = 0; i < count; i++)
             {
-                Vector3 scatter = i == 0 ? Vector3.zero : new Vector3(Random.Range(-1.1f, 1.1f), 0f, Random.Range(-1.1f, 1.1f));
-                _battle.FireArrow(start, _pendingArrowPos + scatter, flight, dmg, IsAlly, new Color(1f, 0.42f, 0.18f));
+                Vector3 scatter = i == 0 && !stone
+                    ? new Vector3(Random.Range(-spread * 0.5f, spread * 0.5f), 0f, Random.Range(-spread * 0.5f, spread * 0.5f))
+                    : new Vector3(Random.Range(-spread, spread), 0f, Random.Range(-spread, spread));
+                _battle.FireArrow(start, predicted + scatter, flight, dmg, IsAlly, new Color(1f, 0.42f, 0.18f), Loadout == 7 ? 2 : Loadout == 3 ? 1 : 0, stone, gravity);
             }
-            _battle.Audio?.PlayArrowTwang();
+            _battle.Audio?.PlayArrowTwangAt(start);
+        }
+
+        /// <summary>
+        /// Predictive timeToCollision lateral wedge steering against friendly mounted riders ahead
+        /// (adapted from unity-movement-ai CollisionAvoidance.cs). Never avoids enemy infantry so
+        /// charging cavalry plow cleanly straight through while rear ranks fan out into a wedge!
+        /// </summary>
+        private Vector2 ComputeFriendlyCavalryWedgeSteer(Vector3 fwd, float dt)
+        {
+            if (_battle == null || _aiMount == null || _battle.Crowd == null) return Vector2.zero;
+            _wedgeSteerTimer -= dt;
+            if (_wedgeSteerTimer <= 0f)
+            {
+                _wedgeSteerTimer = 0.08f + (_seed % 4) * 0.012f;
+                _cachedWedgeSteer = _battle.Crowd.ComputeFriendlyCavalryWedgeSteer(this, transform.position, _aiMount.Velocity, fwd, _seed);
+            }
+            return _cachedWedgeSteer;
         }
 
         private Vector3 ComputeSeparation()
@@ -1892,10 +3285,45 @@ namespace RiverMarch.Combat
 
         private void MoveAndGround(Vector3 pos)
         {
-            pos.x = Mathf.Clamp(pos.x, -72f, 72f);
-            pos.z = Mathf.Clamp(pos.z, -72f, 72f);
-            ResolveStaticObstacles(ref pos);
+            float bound = BattleTerrainHeight.HasRiverAndBridge && !BattleTerrainHeight.ExpandedField ? 72f : BattleTerrainHeight.ActiveHalfExtent - 3f;
+            pos.x = Mathf.Clamp(pos.x, -bound, bound);
+            pos.z = Mathf.Clamp(pos.z, -bound, bound);
+            if (BattleTerrainHeight.HasRiverAndBridge && !BattleTerrainHeight.ExpandedField)
+            {
+                ResolveStaticObstacles(ref pos);
+            }
+            else
+            {
+                BattleTerrainHeight.ConstrainObstacles(ref pos, 0.55f);
+                _battle?.ActiveSiege?.ConstrainPosition(ref pos, 0.55f);
+            }
+            // Enforce soft anti-burial floor around living hero so enemies never stack on top of the player model
+            if (IsAlive && !IsAlly && _hero != null && _hero.IsAlive)
+            {
+                Vector3 hp = _hero.transform.position;
+                float dx = pos.x - hp.x;
+                float dz = pos.z - hp.z;
+                float minHeroR = IsBoss ? 1.55f : 1.32f;
+                float sq = dx * dx + dz * dz;
+                if (sq < minHeroR * minHeroR)
+                {
+                    if (sq < 0.0001f) { pos.x = hp.x + minHeroR; }
+                    else
+                    {
+                        float inv = minHeroR / Mathf.Sqrt(sq);
+                        pos.x = hp.x + dx * inv;
+                        pos.z = hp.z + dz * inv;
+                    }
+                }
+            }
             pos.y = BattleTerrainHeight.SampleHeight(pos.x, pos.z);
+            float dt = Time.deltaTime;
+            if (dt > 0.0001f)
+            {
+                Vector3 v = (pos - transform.position) / dt;
+                v.y = 0f;
+                _lastVelocity = Vector3.ClampMagnitude(v, 22f);
+            }
             transform.position = pos;
         }
 
@@ -1952,11 +3380,15 @@ namespace RiverMarch.Combat
 
         private void PlayState(string stateName, float fade, bool force)
         {
-            if (!force && _currentState == stateName) return;
+            if (!force && (_currentState == stateName || (_riderSwingTime > 0 && IsMounted))) return;
+            if (force && stateName is "fall" or "hit_right" or "hit_left" or "hit_up" or "hit_down") _riderSwingTime = 0;
             _currentState = stateName;
             AnimStateTime = 0f;
-            if (IsUsingBat || _anim == null || !_anim.isActiveAndEnabled || _anim.runtimeAnimatorController == null) return;
-            _anim.CrossFadeInFixedTime(stateName, fade, 0, 0f);
+            AnimSpeed = MotionRate(stateName);
+            if (IsUsingBat || !_anim || !_anim.isActiveAndEnabled || !_anim.runtimeAnimatorController) return;
+            _anim.speed = AnimSpeed;
+            _anim.CrossFadeInFixedTime(TroopMotionHash(), fade, 0, 0f);
+            SyncUpperBodyAdvanceLayer(stateName, fade);
         }
     }
 }

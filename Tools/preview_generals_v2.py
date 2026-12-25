@@ -98,6 +98,7 @@ def place_at_pose(gen, x, yaw_deg, clip_name, norm_t, show_lu_hand=False):
     arm.parent = wrap
 
     tex = Path(rf"E:\game-app\Assets\Art\Generals\{gen}\Textures\{gen}_BaseColor_2048.png")
+    head_tex = Path(rf"E:\game-app\Assets\Art\Generals\{gen}\Textures\{gen}_Head_BaseColor_1024.png")
     for o in new:
         if o.type != "MESH":
             continue
@@ -108,7 +109,9 @@ def place_at_pose(gen, x, yaw_deg, clip_name, norm_t, show_lu_hand=False):
             o.hide_render = show_lu_hand
         for i, sl in enumerate(o.material_slots):
             mn = sl.material.name.split(".")[0] if sl.material else ""
-            if mn == f"{gen}_PBR":
+            if mn == f"{gen}_Head" and head_tex.exists():
+                o.material_slots[i].material = load_mat(f"{gen}_hm", (1, 1, 1), head_tex)
+            elif mn == f"{gen}_PBR":
                 o.material_slots[i].material = load_mat(f"{gen}_m", (1, 1, 1), tex)
             elif (shared / f"{mn}.png").exists():
                 o.material_slots[i].material = load_mat(mn, (1, 1, 1), shared / f"{mn}.png", dbl=True)
@@ -140,33 +143,29 @@ def render_shot(fname, items, cam_y=-5.8, cam_z=1.22, tgt_z=0.95):
     scene.render.filepath = rf"E:\game-app\Tools\GeneralsV2_Work\{fname}"
     bpy.ops.render.render(write_still=True)
 
-render_shot("prev_front_idle.png", [
-    ("HanShuo", -1.45, 0, "idle", 0.3, False),
-    ("ShenHeng", 0.0, 0, "idle", 0.3, False),
-    ("LuQingheng", 1.45, 0, "idle", 0.3, False),
-])
-render_shot("prev_back_idle.png", [
-    ("HanShuo", -1.45, 180, "idle", 0.3, False),
-    ("ShenHeng", 0.0, 180, "idle", 0.3, False),
-    ("LuQingheng", 1.45, 180, "idle", 0.3, False),
-])
-render_shot("prev_action_slash.png", [
-    ("HanShuo", -1.60, -22, "right", 0.42, False),
-    ("ShenHeng", 0.0, -22, "right", 0.42, False),
-    ("LuQingheng", 1.60, 22, "right", 0.45, True),
-])
-render_shot("prev_action_heavy.png", [
-    ("HanShuo", -1.65, -25, "heavy", 0.48, False),
-    ("ShenHeng", 0.0, -25, "up", 0.42, False),
-    ("LuQingheng", 1.65, 25, "left", 0.48, True),
-])
-render_shot("prev_lu_bow.png", [
-    ("LuQingheng", -0.80, -32, "bow_draw", 0.50, False),
-    ("LuQingheng", 0.80, 32, "bow_draw", 0.50, False),
-], cam_y=-4.2, cam_z=1.12, tgt_z=0.98)
-render_shot("prev_guard_roll.png", [
-    ("HanShuo", -1.45, -12, "guard_up", 0.4, False),
-    ("ShenHeng", 0.0, -35, "dash", 0.42, False),
-    ("LuQingheng", 1.45, -20, "charge", 0.35, False),
-], cam_y=-6.8, cam_z=1.22, tgt_z=0.92)
-print("PREVIEW DONE")
+if __name__ == "__main__":
+    render_shot("prev_front_idle.png", [
+        ("HanShuo", -1.45, 0, "idle", 0.3, False),
+        ("ShenHeng", 0.0, 0, "idle", 0.3, False),
+        ("LuQingheng", 1.45, 0, "idle", 0.3, False),
+    ])
+    render_shot("prev_back_idle.png", [
+        ("HanShuo", -1.45, 180, "idle", 0.3, False),
+        ("ShenHeng", 0.0, 180, "idle", 0.3, False),
+        ("LuQingheng", 1.45, 180, "idle", 0.3, False),
+    ])
+    render_shot("prev_heads_after.png", [
+        ("HanShuo", -1.10, 22, "idle", 0.3, False),
+        ("ShenHeng", 0.0, 18, "idle", 0.3, False),
+        ("LuQingheng", 0.98, -4, "idle", 0.3, False),
+    ], cam_y=-3.35, cam_z=1.52, tgt_z=1.48)
+    render_shot("prev_action_slash.png", [
+        ("HanShuo", -1.60, -22, "right", 0.42, False),
+        ("ShenHeng", 0.0, -22, "right", 0.42, False),
+        ("LuQingheng", 1.60, 22, "right", 0.45, True),
+    ])
+    render_shot("prev_lu_bow.png", [
+        ("LuQingheng", -0.80, -32, "bow_draw", 0.50, False),
+        ("LuQingheng", 0.80, 32, "bow_draw", 0.50, False),
+    ], cam_y=-4.2, cam_z=1.12, tgt_z=0.98)
+    print("PREVIEW DONE")

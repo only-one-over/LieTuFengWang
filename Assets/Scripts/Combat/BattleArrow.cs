@@ -25,6 +25,10 @@ namespace RiverMarch.Combat
         private BattleVerticalSlice _battle;
         private HeroCombatController _hero;
         private TrailRenderer _trail;
+        private GameObject _shaft, _stone;
+        private float _gravity = Gravity;
+        private Vector3 _landing;
+        private float _untilImpact;
 
         public bool IsAvailable => !_active;
 
@@ -52,13 +56,27 @@ namespace RiverMarch.Combat
             tr.emitting = false;
 
             var arrow = go.AddComponent<BattleArrow>();
+            arrow._shaft = shaft;
             arrow._trail = tr;
             go.SetActive(false);
             return arrow;
         }
 
-        public void Launch(Vector3 startPos, Vector3 targetPos, float flightTime, float damage, bool fromAlly, BattleVerticalSlice battle, HeroCombatController hero, Color trailColor, int pierceCount = 0)
+        public void Launch(Vector3 startPos, Vector3 targetPos, float flightTime, float damage, bool fromAlly, BattleVerticalSlice battle, HeroCombatController hero, Color trailColor, int pierceCount = 0, bool stone = false, float gravity = Gravity)
         {
+            if (stone && !_stone)
+            {
+                _stone = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Destroy(_stone.GetComponent<Collider>());
+                _stone.transform.SetParent(transform,false);
+                _stone.transform.localScale = Vector3.one * .56f;
+                _stone.GetComponent<Renderer>().sharedMaterial = _shaft.GetComponent<Renderer>().sharedMaterial;
+            }
+            _shaft.SetActive(!stone);
+            if (_stone) _stone.SetActive(stone);
+            _gravity = Mathf.Max(1.0f, gravity);
+            _landing = targetPos;
+            _untilImpact = stone ? flightTime : 0f;
             _active = true;
             _stuck = false;
             _fromAlly = fromAlly;
@@ -70,9 +88,9 @@ namespace RiverMarch.Combat
             _hero = hero;
             _life = 4.5f;
 
-            float t = Mathf.Max(0.28f, flightTime);
+            float t = Mathf.Max(0.18f, flightTime);
             Vector3 diff = targetPos - startPos;
-            _vel = new Vector3(diff.x / t, (diff.y + 0.5f * Gravity * t * t) / t, diff.z / t);
+            _vel = new Vector3(diff.x / t, (diff.y + 0.5f * _gravity * t * t) / t, diff.z / t);
 
             transform.position = startPos;
             if (_vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(_vel.normalized);
@@ -114,16 +132,34 @@ namespace RiverMarch.Combat
             if (_stuck) return;
 
             Vector3 prev = transform.position;
-            _vel.y -= Gravity * dt;
+            _vel.y -= _gravity * dt;
             Vector3 next = prev + _vel * dt;
             transform.position = next;
+            if (_untilImpact > 0)
+            {
+                _untilImpact -= dt;
+                if (_untilImpact > 0) return;
+                const float radius = 3.6f;
+                foreach (var unit in _battle.AllSoldiers)
+                {
+                    if (!unit || !unit.IsAlive || unit.IsAlly == _fromAlly) continue;
+                    var delta = unit.transform.position - _landing;
+                    if (delta.sqrMagnitude > radius * radius) continue;
+                    unit.TakeHit(delta.normalized, _damage * (1f - .5f * delta.magnitude / radius), false, 1.3f);
+                }
+                if (!_fromAlly && _hero && _hero.IsAlive && (_hero.transform.position-_landing).sqrMagnitude < radius * radius)
+                    _hero.TakeDamage(_landing,_damage,true);
+                _battle.Feedback?.EmitDust(_landing,18,2f);
+                Recycle();
+                return;
+            }
             if (_vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(_vel.normalized);
 
-            // Check hit against opposing combatants
+            // Check hit against opposing combatants using swept segment distance so fast flat arrows never tunnel
             if (!_fromAlly && _hero != null && _hero.IsAlive)
             {
                 Vector3 hp = _hero.transform.position + Vector3.up * 1.15f;
-                if ((next - hp).sqrMagnitude < 0.72f * 0.72f)
+                if (SegmentPointDistSq(prev, next, hp) < 0.72f * 0.72f)
                 {
                     _hero.TakeDamage(prev, _damage, isProjectile: true);
                     _battle?.Feedback?.EmitSparks(next, new Color(1f, 0.85f, 0.45f), 8);
@@ -141,10 +177,10 @@ namespace RiverMarch.Combat
                     if (s == null || !s.IsAlive || s.IsAlly == _fromAlly) continue;
                     if (s == _lastHit1 || s == _lastHit2) continue;
                     Vector3 sp = s.transform.position + Vector3.up * 1.1f;
-                    float hitR = s.IsBoss ? 0.95f : 0.70f;
-                    if ((next - sp).sqrMagnitude < hitR * hitR)
+                    float hitR = s.IsBoss ? 0.95f : (s.IsMounted ? 0.92f : 0.72f);
+                    if (SegmentPointDistSq(prev, next, sp) < hitR * hitR)
                     {
-                        bool killed = s.TakeHit(_vel.normalized, _damage, _fromAlly);
+                        bool killed = s.TakeHit(_vel.normalized, _damage, _fromAlly, knockMult: 1.05f);
                         if (_fromAlly && _hero != null) _hero.RegisterExternalHit(s, _damage, killed, isHeavy: true);
                         else _battle.Feedback?.EmitSparks(next, new Color(1f, 0.78f, 0.40f), 6);
                         _lastHit2 = _lastHit1;
@@ -167,7 +203,7 @@ namespace RiverMarch.Combat
             {
                 transform.position = new Vector3(next.x, groundY + 0.04f, next.z);
                 _stuck = true;
-                _life = 4.0f;
+                _life = 7.5f;
                 if (_trail != null) _trail.emitting = false;
                 if (BattleTerrainHeight.SampleGroundHeight(next.x, next.z) < BattleTerrainHeight.WaterLevel + 0.04f && next.y < 0.1f)
                 {
@@ -177,8 +213,18 @@ namespace RiverMarch.Combat
                 {
                     _battle?.Feedback?.EmitDust(transform.position, 3, 0.55f);
                 }
-                _battle?.Audio?.PlayArrowHit();
+                _battle?.Audio?.PlayArrowHitAt(transform.position);
             }
+        }
+
+        private static float SegmentPointDistSq(Vector3 a, Vector3 b, Vector3 p)
+        {
+            Vector3 ab = b - a;
+            float lenSq = ab.sqrMagnitude;
+            if (lenSq < 0.00001f) return (p - a).sqrMagnitude;
+            float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / lenSq);
+            Vector3 closest = a + ab * t;
+            return (p - closest).sqrMagnitude;
         }
     }
 }

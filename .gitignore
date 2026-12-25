@@ -41,22 +41,40 @@ sysinfo.txt
 *.apk
 *.aab
 *.unitypackage
+*.unitypackage.meta
 *.app
 crashlytics-build.properties
 
 # RiverMarch local verification artifacts & raw unclamped CC0 backups
 /RawCC0/
-/unity_setup.log
-/unity_coldboot.log
+/unity_*.log
 /verify_*.png
 /Artifacts/
 /Backup/BeforeLayout-*/
-/unity_playmode.log
-/playmode_results.xml
+/playmode*_results.xml
+/Assets/Screenshots/
+/Assets/Screenshots.meta
+/Assets/OutfitPreview/
+/Assets/OutfitPreview.meta
+
+# Local source packs and ALL imported third-party Asset Store / external assets
+/RawAssets/
+/Assets/RawAssets/
+/Assets/RawAssets.meta
+/Assets/ThirdParty/
+/Assets/ThirdParty.meta
+/Assets/[Pp][Oo][Ll][Yy][Gg][Oo][Nn]*/
+/Assets/[Pp][Oo][Ll][Yy][Gg][Oo][Nn]*.meta
+/Assets/[Ss][Yy][Nn][Tt][Yy]*/
+/Assets/[Ss][Yy][Nn][Tt][Yy]*.meta
 
 # Local production inputs and motion-baked models (retain Unity GUID metadata)
 /Tools/MocapRaw/
 /Tools/GeneralsV2_Work/
+/Tools/AudioRaw/
+/Tools/Backup_PreCC0/
+/Tools/CC0_Human/
+/Tools/__pycache__/
 /Assets/Art/Generals/*/*.fbx
 /Backup/
 /UpgradeLog.htm
@@ -69,3 +87,46 @@ crashlytics-build.properties
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local upstream source snapshots
+/reference/
+
+# Selectively extracted external low-poly WorldMap assets (from RawCC0)
+/Assets/Art/WorldMap_CC0/
+/Assets/Art/WorldMap_CC0.meta
+
+# Selectively extracted external WorldMap FX cores (water / cloud shadows / masks)
+/Assets/ThirdParty/WorldMapFX/
+/Assets/ThirdParty/WorldMapFX.meta
+
+# Local embedded editor tooling & derived generated Resources (avoid committing third-party derivatives)
+/Packages/com.coplaydev.unity-mcp/
+/.codex/
+/Assets/_WeatherSystem/
+/Assets/_WeatherSystem.meta
+/Assets/Resources/Architecture/
+/Assets/Resources/Architecture.meta
+/Assets/Resources/Audio/
+/Assets/Resources/Audio.meta
+/Assets/Resources/Fonts/
+/Assets/Resources/Fonts.meta
+/Assets/Resources/HorsePro/
+/Assets/Resources/HorsePro.meta
+/Assets/Resources/ItemIcons/
+/Assets/Resources/ItemIcons.meta
+/Assets/Resources/ModularHero/
+/Assets/Resources/ModularHero.meta
+/Assets/Resources/Movesets/
+/Assets/Resources/Movesets.meta
+/Assets/Resources/Portraits/
+/Assets/Resources/Portraits.meta
+/Assets/Resources/Soldiers/
+/Assets/Resources/Soldiers.meta
+/Assets/Resources/Title/
+/Assets/Resources/Title.meta
+/Assets/Resources/VFX/
+/Assets/Resources/VFX.meta
+/Assets/Resources/WorldMap/
+/Assets/Resources/WorldMap.meta
+/Assets/Resources/WorldMeadow/
+/Assets/Resources/WorldMeadow.meta

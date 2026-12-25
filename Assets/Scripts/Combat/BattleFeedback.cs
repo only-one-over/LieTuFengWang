@@ -22,7 +22,8 @@ namespace RiverMarch.Combat
         {
             public bool Active;
             public Vector3 WorldPos;
-            public Vector3 Drift;
+            public float Lift;
+            public float Width;
             public float Age;
             public float Duration;
             public float BaseScale;
@@ -91,9 +92,6 @@ namespace RiverMarch.Combat
         private static readonly int IdAlpha = Shader.PropertyToID("_Alpha");
         private static readonly int IdFlipDir = Shader.PropertyToID("_FlipDir");
 
-        private double _hitStopUntil;
-        private float _prevTimeScale = 1f;
-
         private ParticleSystem _sparks;
         private ParticleSystem _dust;
         private ParticleSystem _splashes;
@@ -128,6 +126,8 @@ namespace RiverMarch.Combat
         private Canvas _hudCanvas;
         private FloatingLabel[] _labels;
         private MicroBar[] _bars;
+        private readonly Rect[] _occupied = new Rect[36];
+        private int _occupiedCount;
         private Camera _cam;
 
         public void Init(Camera cam, Canvas hudCanvas, RectTransform uiLayer, Font cjkFont, Sprite whiteSprite)
@@ -162,29 +162,19 @@ namespace RiverMarch.Combat
 
         public void RestoreTimeScaleImmediate()
         {
-            if (_hitStopUntil > 0d)
-            {
-                Time.timeScale = _prevTimeScale;
-                Time.fixedDeltaTime = Mathf.Clamp(DefaultFixedDelta * _prevTimeScale, 0.0006f, DefaultFixedDelta);
-                _hitStopUntil = 0d;
-            }
-            else if (Mathf.Abs(Time.fixedDeltaTime - DefaultFixedDelta) > 0.0001f && Mathf.Abs(Time.timeScale - 1f) < 0.01f)
+            if (Mathf.Abs(Time.timeScale - 1f) < 0.01f && Mathf.Abs(Time.fixedDeltaTime - DefaultFixedDelta) > 0.0001f)
             {
                 Time.fixedDeltaTime = DefaultFixedDelta;
             }
         }
 
+        /// <summary>
+        /// Kept for API compatibility. Hit-stop is now strictly local (Animator.speed on hero & struck soldiers)
+        /// and never mutates global Time.timeScale.
+        /// </summary>
         public void TriggerHitStop(float duration, float slowScale = 0.05f)
         {
-            if (!isActiveAndEnabled || duration <= 0f) return;
-            double now = Time.realtimeSinceStartupAsDouble;
-            if (_hitStopUntil <= 0d)
-            {
-                _prevTimeScale = Time.timeScale > 0.01f ? Time.timeScale : 1f;
-            }
-            _hitStopUntil = Math.Max(_hitStopUntil, now + duration);
-            Time.timeScale = Mathf.Min(Time.timeScale, Mathf.Clamp(slowScale, 0.02f, 0.5f));
-            Time.fixedDeltaTime = Mathf.Clamp(DefaultFixedDelta * Time.timeScale, 0.0006f, DefaultFixedDelta);
+            // Intentionally no-op: global Time.timeScale must remain untouched during melee combat.
         }
 
         public void TriggerChromaticPulse(float intensity, float duration = 0.16f)
@@ -197,19 +187,12 @@ namespace RiverMarch.Combat
 
         private void Update()
         {
-            if (_hitStopUntil > 0d && Time.realtimeSinceStartupAsDouble >= _hitStopUntil)
-            {
-                Time.timeScale = _prevTimeScale;
-                Time.fixedDeltaTime = Mathf.Clamp(DefaultFixedDelta * _prevTimeScale, 0.0006f, DefaultFixedDelta);
-                _hitStopUntil = 0d;
-            }
-
             float udt = Mathf.Min(Time.unscaledDeltaTime, 0.06f);
             float dt = Time.deltaTime;
             UpdateRings(dt, udt);
-            UpdateSlashArcs(udt);
+            // Keep the arc near the contact pose through hit-stop. The sparkle fades in real time.
+            UpdateSlashArcs(Mathf.Lerp(dt, udt, 0.18f));
             UpdateGlints(udt);
-            UpdateLabels(udt);
             UpdateChromatic(udt);
         }
 
@@ -228,9 +211,38 @@ namespace RiverMarch.Combat
             }
         }
 
-        public void EmitSparks(Vector3 pos, Color color, int count)
+        private int _budgetFrame = -1;
+        private int _dustEmittedFrame;
+        private int _sparksEmittedFrame;
+        private const int MaxDustPerFrame = 28;
+        private const int MaxSparksPerFrame = 44;
+
+        private void ResetFrameBudgetsIfNeeded()
+        {
+            int frame = Time.frameCount;
+            if (frame == _budgetFrame) return;
+            _budgetFrame = frame;
+            _dustEmittedFrame = 0;
+            _sparksEmittedFrame = 0;
+        }
+
+        public bool IsNearCamera(Vector3 pos, float maxDist)
+        {
+            if (_cam == null) return true;
+            return (_cam.transform.position - pos).sqrMagnitude <= maxDist * maxDist;
+        }
+
+        public void EmitSparks(Vector3 pos, Color color, int count, bool priority = false)
         {
             if (_sparks == null || count <= 0) return;
+            ResetFrameBudgetsIfNeeded();
+            if (!priority)
+            {
+                int remain = MaxSparksPerFrame - _sparksEmittedFrame;
+                if (remain <= 0) return;
+                if (count > remain) count = remain;
+            }
+            _sparksEmittedFrame += count;
             for (int i = 0; i < count; i++)
             {
                 Vector3 dir = UnityEngine.Random.onUnitSphere;
@@ -346,18 +358,38 @@ namespace RiverMarch.Combat
             g.MaxScale = maxScale;
             g.BaseRoll = isTelegraph ? 0f : UnityEngine.Random.Range(0f, 90f);
             g.Color = color;
+            g.Go.transform.SetPositionAndRotation(pos, _cam != null ? _cam.transform.rotation : Quaternion.identity);
+            ApplyRingColor(g.Rend, color);
             g.Go.SetActive(true);
-            g.Go.transform.position = pos;
             g.Go.transform.localScale = Vector3.one * (maxScale * (isTelegraph ? 0.25f : 0.75f));
         }
 
-        public void EmitDust(Vector3 pos, int count, float sizeScale = 1f)
+        public void EmitDust(Vector3 pos, int count, float sizeScale = 1f, bool priority = false)
         {
-            if (_dust == null) return;
-            _dust.transform.position = pos + Vector3.up * 0.08f;
-            var main = _dust.main;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.28f * sizeScale, 0.62f * sizeScale);
-            _dust.Emit(count);
+            if (_dust == null || count <= 0) return;
+            ResetFrameBudgetsIfNeeded();
+            if (!priority)
+            {
+                int remain = MaxDustPerFrame - _dustEmittedFrame;
+                if (remain <= 0) return;
+                if (count > remain) count = remain;
+            }
+            _dustEmittedFrame += count;
+            Vector3 origin = pos + Vector3.up * 0.08f;
+            float szMin = 0.28f * sizeScale;
+            float szMax = 0.62f * sizeScale;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 rand = UnityEngine.Random.insideUnitCircle * 0.22f;
+                var ep = new ParticleSystem.EmitParams
+                {
+                    position = new Vector3(origin.x + rand.x, origin.y, origin.z + rand.y),
+                    velocity = new Vector3(rand.x * 4.5f, UnityEngine.Random.Range(0.6f, 2.2f), rand.y * 4.5f),
+                    startSize = UnityEngine.Random.Range(szMin, szMax),
+                    startLifetime = UnityEngine.Random.Range(0.42f, 0.82f),
+                };
+                _dust.Emit(ep, 1);
+            }
         }
 
         public void EmitWaterSplash(Vector3 pos, int count)
@@ -377,7 +409,7 @@ namespace RiverMarch.Combat
             }
             _lockRing.SetActive(true);
             float pulse = 1f + Mathf.Sin(Time.unscaledTime * 6.5f) * 0.08f;
-            float radius = (isBoss ? 1.35f : 0.88f) * pulse;
+            float radius = (isBoss ? 1.08f : 0.76f) * pulse;
             _lockRing.transform.position = new Vector3(target.position.x, BattleTerrainHeight.SampleHeight(target.position.x, target.position.z) + 0.16f, target.position.z);
             _lockRing.transform.rotation = Quaternion.Euler(90f, Time.unscaledTime * 65f, 0f);
             _lockRing.transform.localScale = new Vector3(radius * 2f, radius * 2f, 1f);
@@ -398,7 +430,7 @@ namespace RiverMarch.Combat
             _bossAuraRing.transform.position = new Vector3(boss.position.x, BattleTerrainHeight.SampleHeight(boss.position.x, boss.position.z) + 0.13f, boss.position.z);
             _bossAuraRing.transform.rotation = Quaternion.Euler(90f, -Time.time * 38f, 0f);
             _bossAuraRing.transform.localScale = new Vector3(3.5f * pulse, 3.5f * pulse, 1f);
-            ApplyRingColor(_bossAuraRend, new Color(1.0f, 0.20f, 0.12f, 0.88f));
+            ApplyRingColor(_bossAuraRend, new Color(1.0f, 0.20f, 0.12f, 0.54f));
         }
 
         public void SpawnShockwave(Vector3 pos, float startR, float endR, float duration, Color color)
@@ -418,7 +450,16 @@ namespace RiverMarch.Combat
             float oldest = -1f;
             for (int i = 0; i < _ringPool.Length; i++)
             {
-                if (!_ringPool[i].Active) { slot = i; break; }
+                ref ActiveRing existing = ref _ringPool[i];
+                if (!existing.Active)
+                {
+                    if (slot < 0 || _ringPool[slot].Active) slot = i;
+                    continue;
+                }
+                if (isTelegraph && existing.IsTelegraph && existing.Age < 0.12f &&
+                    Mathf.Abs(existing.EndRadius - endR) < 0.05f && (existing.Pos - pos).sqrMagnitude < 0.25f)
+                    return;
+                if (slot >= 0 && !_ringPool[slot].Active) continue;
                 if (_ringPool[i].Age > oldest) { oldest = _ringPool[i].Age; slot = i; }
             }
             if (slot < 0) return;
@@ -432,6 +473,11 @@ namespace RiverMarch.Combat
             r.StartRadius = startR;
             r.EndRadius = endR;
             r.Color = color;
+            // A pooled ring may be rendered before the next Update. Do not flash at its old position.
+            r.OuterGo.transform.position = r.Pos;
+            r.InnerGo.transform.position = r.Pos;
+            r.OuterGo.transform.localScale = Vector3.zero;
+            r.InnerGo.transform.localScale = Vector3.zero;
             r.OuterGo.SetActive(true);
             r.InnerGo.SetActive(isTelegraph);
         }
@@ -450,10 +496,11 @@ namespace RiverMarch.Combat
 
             ref FloatingLabel lb = ref _labels[slot];
             lb.Active = true;
-            lb.WorldPos = worldPos + new Vector3(UnityEngine.Random.Range(-0.34f, 0.34f), UnityEngine.Random.Range(0f, 0.38f), UnityEngine.Random.Range(-0.2f, 0.2f));
-            lb.Drift = new Vector3(UnityEngine.Random.Range(-0.55f, 0.55f), 1.65f, 0f);
+            lb.WorldPos = worldPos;
+            lb.Lift = 0f;
+            lb.Width = Mathf.Max(42f, text.Length * 14f) * scale;
             lb.Age = 0f;
-            lb.Duration = 0.78f;
+            lb.Duration = 0.68f;
             lb.BaseScale = scale;
             lb.Color = color;
             lb.Text.text = text;
@@ -461,11 +508,27 @@ namespace RiverMarch.Combat
             lb.Text.gameObject.SetActive(true);
         }
 
+        private bool ReserveSpace(Vector2 center, float width, float height)
+        {
+            if (_occupiedCount >= _occupied.Length) return false;
+            var area = new Rect(center.x - width * 0.5f, center.y - height * 0.5f, width, height);
+            Rect bounds = _uiLayer.rect;
+            if (area.yMax > bounds.yMax - 98f || area.yMin < bounds.yMin + 48f ||
+                area.xMin < bounds.xMin + 12f || area.xMax > bounds.xMax - 12f) return false;
+            for (int i = 0; i < _occupiedCount; i++)
+                if (_occupied[i].Overlaps(area)) return false;
+            _occupied[_occupiedCount++] = area;
+            return true;
+        }
+
+        // Project once after the final camera pose. Callouts take priority over distant health bars.
         public void UpdateUnitBars(List<BattleSoldier> soldiers, Transform hero)
         {
             if (_bars == null || _cam == null || _hudCanvas == null) return;
+            _occupiedCount = 0;
+            UpdateLabels(Mathf.Min(Time.unscaledDeltaTime, 0.06f));
             int used = 0;
-            Vector3 camPos = _cam.transform.position;
+            Vector3 center = hero != null ? hero.position : _cam.transform.position;
 
             for (int i = 0; i < soldiers.Count && used < _bars.Length; i++)
             {
@@ -473,15 +536,15 @@ namespace RiverMarch.Combat
                 if (s == null || !s.IsAlive || s.IsBoss) continue;
                 float hp01 = s.Hp01;
                 if (hp01 >= 0.99f && !s.IsAlly) continue;
-                if (s.IsAlly && hp01 >= 0.85f) continue;
+                if (s.IsAlly && hp01 >= 0.40f) continue;
 
                 Vector3 worldTop = s.transform.position + Vector3.up * (s.Role == SoldierRole.Archer ? 2.15f : 2.18f);
-                if ((worldTop - camPos).sqrMagnitude > 26f * 26f) continue;
+                if ((worldTop - center).sqrMagnitude > 13f * 13f) continue;
 
-                if (WorldToCanvasPoint(worldTop, out Vector2 anchored))
+                if (WorldToCanvasPoint(worldTop, out Vector2 anchored) && ReserveSpace(anchored, 46f, 11f))
                 {
                     ref MicroBar bar = ref _bars[used++];
-                    bar.Root.SetActive(true);
+                    if (!bar.Root.activeSelf) bar.Root.SetActive(true);
                     bar.Rect.anchoredPosition = anchored;
                     bar.Fill.fillAmount = Mathf.Clamp01(hp01);
                     bar.Fill.color = s.IsAlly
@@ -539,7 +602,7 @@ namespace RiverMarch.Combat
             {
                 ref ActiveGlint g = ref _glintPool[i];
                 if (!g.Active) continue;
-                g.Age += udt;
+                g.Age += g.IsTelegraph ? Time.deltaTime : udt;
                 float t = g.Age / g.Duration;
                 if (t >= 1f)
                 {
@@ -604,7 +667,7 @@ namespace RiverMarch.Combat
                     r.InnerGo.transform.position = r.Pos - Vector3.up * 0.01f;
                     r.InnerGo.transform.localScale = new Vector3(fillD, fillD, 1f);
                     Color ic = r.Color;
-                    ic.a = Mathf.Lerp(0.10f, 0.38f, t * t);
+                    ic.a = Mathf.Lerp(0.05f, 0.22f, t * t);
                     ApplyRingColor(r.InnerRend, ic);
                 }
                 else
@@ -636,17 +699,27 @@ namespace RiverMarch.Combat
                     continue;
                 }
 
-                lb.WorldPos += lb.Drift * (udt * (1f - t * 0.65f));
                 if (!WorldToCanvasPoint(lb.WorldPos, out Vector2 anchored))
                 {
                     lb.Text.enabled = false;
                     continue;
                 }
+                float height = 25f * lb.BaseScale;
+                anchored.y += 18f + 52f * t * (2f - t);
+                // Keep any displacement for this label's lifetime so it never jumps back down.
+                while (lb.Lift <= height * 3f && !ReserveSpace(anchored + Vector2.up * lb.Lift, lb.Width, height))
+                    lb.Lift += height;
+                if (lb.Lift > height * 3f)
+                {
+                    lb.Active = false;
+                    lb.Text.gameObject.SetActive(false);
+                    continue;
+                }
                 lb.Text.enabled = true;
-                lb.Rect.anchoredPosition = anchored;
+                lb.Rect.anchoredPosition = anchored + Vector2.up * lb.Lift;
 
                 // Snappy pop-in then gentle settle
-                float pop = t < 0.14f ? Mathf.Lerp(0.55f, 1.32f, t / 0.14f) : Mathf.Lerp(1.32f, 0.96f, Mathf.Clamp01((t - 0.14f) / 0.25f));
+                float pop = t < 0.14f ? Mathf.Lerp(0.68f, 1.14f, t / 0.14f) : Mathf.Lerp(1.14f, 0.94f, Mathf.Clamp01((t - 0.14f) / 0.25f));
                 float sc = lb.BaseScale * pop;
                 lb.Rect.localScale = new Vector3(sc, sc, 1f);
 
@@ -658,14 +731,14 @@ namespace RiverMarch.Combat
 
         private bool WorldToCanvasPoint(Vector3 worldPos, out Vector2 anchoredPos)
         {
-            Vector3 sp = _cam.WorldToScreenPoint(worldPos);
-            if (sp.z <= 0.1f)
+            Vector3 sp = _cam.WorldToViewportPoint(worldPos);
+            if (sp.z <= 0.1f || sp.x < 0f || sp.x > 1f || sp.y < 0f || sp.y > 1f)
             {
                 anchoredPos = Vector2.zero;
                 return false;
             }
-            Camera uiCam = _hudCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _hudCanvas.worldCamera;
-            return RectTransformUtility.ScreenPointToLocalPointInRectangle(_uiLayer, sp, uiCam, out anchoredPos);
+            anchoredPos = Rect.NormalizedToPoint(_uiLayer.rect, new Vector2(sp.x, sp.y));
+            return true;
         }
 
         private void ApplyRingColor(Renderer r, Color c)
@@ -680,13 +753,13 @@ namespace RiverMarch.Combat
         private void BuildUiPools(Font cjkFont, Sprite whiteSprite)
         {
             if (_uiLayer == null) return;
-            _bars = new MicroBar[48];
+            _bars = new MicroBar[12];
             for (int i = 0; i < _bars.Length; i++)
             {
                 var bgGo = new GameObject("UnitHp_" + i);
                 bgGo.transform.SetParent(_uiLayer, false);
                 var rt = bgGo.AddComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(52f, 8f);
+                rt.sizeDelta = new Vector2(42f, 6f);
                 var bg = bgGo.AddComponent<Image>();
                 bg.sprite = whiteSprite;
                 bg.color = new Color(0.04f, 0.04f, 0.05f, 0.90f);
@@ -709,7 +782,7 @@ namespace RiverMarch.Combat
                 _bars[i] = new MicroBar { Root = bgGo, Rect = rt, Fill = fill };
             }
 
-            _labels = new FloatingLabel[40];
+            _labels = new FloatingLabel[24];
             for (int i = 0; i < _labels.Length; i++)
             {
                 var go = new GameObject("DmgNum_" + i);
@@ -718,7 +791,7 @@ namespace RiverMarch.Combat
                 rt.sizeDelta = new Vector2(140f, 36f);
                 var txt = go.AddComponent<Text>();
                 txt.font = cjkFont;
-                txt.fontSize = 20;
+                txt.fontSize = 18;
                 txt.fontStyle = FontStyle.Bold;
                 txt.alignment = TextAnchor.MiddleCenter;
                 txt.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -749,8 +822,8 @@ namespace RiverMarch.Combat
             };
             _ringQuadMesh.RecalculateNormals();
 
-            _ringTex = MakeRingTexture(128, 0.72f, 0.97f, dashed: false);
-            _lockRingTex = MakeRingTexture(128, 0.70f, 0.97f, dashed: true);
+            _ringTex = MakeRingTexture(128, 0.90f, 0.97f, dashed: false);
+            _lockRingTex = MakeRingTexture(128, 0.84f, 0.97f, dashed: true);
             _softFillTex = MakeRingTexture(128, 0.0f, 0.94f, dashed: false);
 
             Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
@@ -819,8 +892,8 @@ namespace RiverMarch.Combat
                 {
                     float dx = (x - half) / half;
                     float r = Mathf.Sqrt(dx * dx + dy * dy);
-                    float aOut = 1f - Mathf.SmoothStep(outerR - 0.06f, outerR + 0.02f, r);
-                    float aIn = innerR <= 0.001f ? 1f : Mathf.SmoothStep(innerR - 0.04f, innerR + 0.05f, r);
+                    float aOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(outerR - 0.035f, outerR + 0.02f, r));
+                    float aIn = innerR <= 0.001f ? 1f : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(innerR - 0.035f, innerR + 0.02f, r));
                     float a = aOut * aIn;
                     if (dashed)
                     {
@@ -870,14 +943,14 @@ namespace RiverMarch.Combat
                 float u = i / (float)segs;
                 float ang = Mathf.Lerp(-halfAngle, halfAngle, u);
                 float env = Mathf.Sin(u * Mathf.PI);
-                float rOuter = 1.0f;
-                float rInner = Mathf.Lerp(0.92f, 0.34f, Mathf.Pow(env, 0.65f));
+                float rOuter = 1.04f;
+                float rInner = Mathf.Lerp(0.94f, 0.28f, Mathf.Pow(env, 0.62f));
                 float sa = Mathf.Sin(ang);
                 float ca = Mathf.Cos(ang);
-                // Slight graceful upward vertical dish so the crescent reads dramatically from overhead 3rd-person cam
-                float dishY = (1f - env) * -0.04f;
-                verts[i * 2] = new Vector3(sa * rInner, dishY - 0.03f * env, ca * rInner);
-                verts[i * 2 + 1] = new Vector3(sa * rOuter, dishY + 0.03f * env, ca * rOuter);
+                // Pronounced 3D crescent dish so blade arc reads crisply from both 3rd-person & elevated views
+                float dishY = (1f - env) * -0.07f;
+                verts[i * 2] = new Vector3(sa * rInner, dishY - 0.055f * env, ca * rInner);
+                verts[i * 2 + 1] = new Vector3(sa * rOuter, dishY + 0.055f * env, ca * rOuter);
                 uvs[i * 2] = new Vector2(u, 0f);
                 uvs[i * 2 + 1] = new Vector2(u, 1f);
                 if (i < segs)
@@ -955,7 +1028,7 @@ namespace RiverMarch.Combat
                     float diag = (Mathf.Exp(-d1 * 24f) + Mathf.Exp(-d2 * 24f)) * 0.35f * Mathf.Clamp01(1f - r * 1.35f);
                     float core = Mathf.Exp(-r * r * 14f);
                     float a = Mathf.Clamp01(core + horiz * 1.05f + vert * 0.95f + diag);
-                    a *= Mathf.Clamp01(1f - Mathf.SmoothStep(0.86f, 1.0f, r));
+                    a *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.64f, 1f, r));
                     byte ab = (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
                     px[y * size + x] = new Color32(255, 255, 255, ab);
                 }
@@ -968,8 +1041,11 @@ namespace RiverMarch.Combat
         private void BuildParticlePools()
         {
             Texture2D dot = MakeSoftDot();
+            Texture2D sparkTex = Resources.Load<Texture2D>("VFX/Spark_Flare") ?? dot;
+            Texture2D dustTex = Resources.Load<Texture2D>("VFX/Smoke_Wisp") ?? dot;
             Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            Material addMat = MakeTransparentMat(sh, dot, true);
+            Material addMat = MakeTransparentMat(sh, sparkTex, true);
+            Material dustMat = MakeTransparentMat(sh, dustTex, false);
             Material alphaMat = MakeTransparentMat(sh, dot, false);
 
             _sparks = CreateBurstPs("FX_Sparks", addMat, 0.14f, 0.30f, 5.2f, 13.5f, 0.05f, 0.10f, 1.65f, 360, new Color(1f, 0.88f, 0.42f, 1f), unscaled: true);
@@ -979,16 +1055,16 @@ namespace RiverMarch.Combat
             sparkRend.velocityScale = 0.048f;
             sparkRend.lengthScale = 1.9f;
 
-            _dust = CreateBurstPs("FX_Dust", alphaMat, 0.42f, 0.82f, 0.6f, 2.4f, 0.28f, 0.64f, -0.15f, 180, new Color(0.68f, 0.58f, 0.42f, 0.44f), unscaled: true);
+            _dust = CreateBurstPs("FX_Dust", dustMat, 0.42f, 0.82f, 0.6f, 2.4f, 0.32f, 0.72f, -0.15f, 180, new Color(0.70f, 0.60f, 0.44f, 0.52f), unscaled: true);
             _splashes = CreateBurstPs("FX_WaterSplashes", alphaMat, 0.26f, 0.52f, 2.2f, 5.2f, 0.12f, 0.26f, 1.8f, 160, new Color(0.84f, 0.94f, 0.98f, 0.72f), unscaled: false);
         }
 
         private ParticleSystem CreateBurstPs(string name, Material mat, float lifeMin, float lifeMax, float spdMin, float spdMax, float szMin, float szMax, float grav, int maxP, Color col, bool unscaled)
         {
             var go = new GameObject(name);
+            go.SetActive(false);
             go.transform.SetParent(transform, false);
             var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
             main.playOnAwake = false;
             main.duration = 1f;
@@ -1011,6 +1087,7 @@ namespace RiverMarch.Combat
                       new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
             colLife.color = g;
             go.GetComponent<ParticleSystemRenderer>().sharedMaterial = mat;
+            go.SetActive(true);
             return ps;
         }
     }

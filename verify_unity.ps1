@@ -5,8 +5,14 @@
     Process 2: Opens the project completely cold from disk, runs CaptureOnly, and prints diagnostics.
 #>
 $ErrorActionPreference = "Stop"
-$unity = "C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe"
 $project = $PSScriptRoot
+$version = ((Get-Content "$project\ProjectSettings\ProjectVersion.txt" -First 1) -split ': ')[1]
+$unity = @(
+    $env:UNITY_EDITOR_PATH
+    "$env:ProgramFiles\Unity\Hub\Editor\$version\Editor\Unity.exe"
+    "F:\unity\unity\$version\Editor\Unity.exe"
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if (!$unity) { throw "Unity $version not found. Set UNITY_EDITOR_PATH to Unity.exe." }
 $archive = Join-Path $project 'Tools/Verification/Archive-Results.ps1'
 
 $running = Get-Process -Name Unity -ErrorAction SilentlyContinue
@@ -17,7 +23,7 @@ if ($running) {
 
 & $archive -Scope Editor
 Write-Host "[1/2] Running SetupAll in Unity 6.7..."
-$p1 = Start-Process -FilePath $unity -ArgumentList @("-batchmode","-projectPath",$project,"-executeMethod","RiverMarch.Editor.RiverMarchSetup.SetupAll","-logFile","$project\unity_setup.log","-quit") -Wait -PassThru
+$p1 = Start-Process -FilePath $unity -WindowStyle Hidden -ArgumentList @("-batchmode","-projectPath",$project,"-executeMethod","RiverMarch.Editor.RiverMarchSetup.SetupAll","-logFile","$project\unity_setup.log","-quit") -Wait -PassThru
 Write-Host "  SETUP_EXIT: $($p1.ExitCode)"
 if ($p1.ExitCode -ne 0) {
     Select-String -Path "$project\unity_setup.log" -Pattern "error CS|Shader error|Exception" | Select-Object -Last 25
@@ -25,7 +31,7 @@ if ($p1.ExitCode -ne 0) {
 }
 
 Write-Host "[2/2] Running Cold-Boot CaptureOnly in fresh Unity 6.7 process..."
-$p2 = Start-Process -FilePath $unity -ArgumentList @("-batchmode","-projectPath",$project,"-executeMethod","RiverMarch.Editor.RiverMarchSetup.CaptureOnly","-logFile","$project\unity_coldboot.log","-quit") -Wait -PassThru
+$p2 = Start-Process -FilePath $unity -WindowStyle Hidden -ArgumentList @("-batchmode","-projectPath",$project,"-executeMethod","RiverMarch.Editor.RiverMarchSetup.CaptureOnly","-logFile","$project\unity_coldboot.log","-quit") -Wait -PassThru
 Write-Host "  COLDBOOT_EXIT: $($p2.ExitCode)"
 
 Select-String -Path "$project\unity_setup.log","$project\unity_coldboot.log" -Pattern "ColdBootVerify|Shader error|error CS|warning CS|Exception|Setting the duration" | Select-Object -Last 30

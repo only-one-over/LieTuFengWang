@@ -97,7 +97,8 @@ namespace RiverMarch.Editor
 
         private sealed class MaterialBank
         {
-            public Material Blade, Gold, Leather, LeatherDark, Wood, Cream, Skin;
+            public Material Blade, Gold, Leather, LeatherDark, Wood, Cream, Skin, CharEyeBrown;
+            public Texture2D SkinPoreNormal, ForgedSteelNormal, WornLeatherNormal, WovenLinenNormal;
             public Material AllyCloth, AllyArmor, AllyShield;
             public Material EnemyCloth, EnemyArmor, EnemyShield;
             public Material SoldierHan, SoldierWei, SoldierWeiArcher, SoldierBat;
@@ -130,6 +131,7 @@ namespace RiverMarch.Editor
 
             GenerateSplatAndSoldierTextures();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            MobileTextureOptimizeSetup.ApplyAll();
 
             MaterialBank mats = BuildMaterials();
             PropBank props = ConfigureEnvironmentProps(mats);
@@ -147,6 +149,13 @@ namespace RiverMarch.Editor
             VolumeProfile profile = CreateOrUpdateBattleVolumeProfile();
 
             CreateMobileBattleScene(mats, props, terrainMesh, waterMesh, profile, generalPrefabs, soldierAssets);
+            if (BattleArtBuilder.Available) BattleArtBuilder.Apply();
+            RiverMarchCampaignSetup.SetupCampaignAndScenes(generalPrefabs, soldierAssets.AllyPrefab);
+
+            // Auto-setup isolated Low-Poly Dynamic Weather System inside MobileBattleSlice.unity
+            var battleScene = EditorSceneManager.OpenScene("Assets/Scenes/MobileBattleSlice.unity", OpenSceneMode.Single);
+            EditorApplication.ExecuteMenuItem("Tools/Weather System/Setup In Current Scene");
+            EditorSceneManager.SaveScene(battleScene);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -269,7 +278,7 @@ namespace RiverMarch.Editor
             return mat;
         }
 
-        private static Texture2D ConfigTex(string path, bool isNormal, bool isSrgb, int maxSize, bool hasAlpha = false, bool mipCoverage = false, bool clamp = false)
+        private static Texture2D ConfigTex(string path, bool isNormal, bool isSrgb, int maxSize, bool hasAlpha = false, bool mipCoverage = false, bool clamp = false, bool highQuality = false, float mipBias = 0f, int aniso = 8)
         {
             if (!File.Exists(path)) return null;
             var ti = AssetImporter.GetAtPath(path) as TextureImporter;
@@ -278,10 +287,12 @@ namespace RiverMarch.Editor
                 ti.textureType = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
                 ti.sRGBTexture = isSrgb;
                 ti.maxTextureSize = maxSize;
-                ti.anisoLevel = 8;
+                ti.anisoLevel = aniso;
                 ti.filterMode = FilterMode.Trilinear;
                 ti.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
                 ti.mipmapEnabled = true;
+                ti.mipMapBias = mipBias;
+                ti.textureCompression = highQuality ? TextureImporterCompression.CompressedHQ : TextureImporterCompression.Compressed;
                 ti.alphaSource = hasAlpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
                 ti.alphaIsTransparency = mipCoverage;
                 ti.mipMapsPreserveCoverage = mipCoverage;
@@ -318,6 +329,14 @@ namespace RiverMarch.Editor
             Texture2D roofD = LoadCc0("roof_tiles", "diff", false);
             Texture2D roofN = LoadCc0("roof_tiles", "nor_gl", true);
             Texture2D tentN = LoadCc0("tent_canvas", "nor_gl", true);
+            // CC0 character PBR textures (Poly Haven: forged_steel=metal_plate_02, worn_leather=brown_leather, woven_linen=fabric_pattern_07)
+            Texture2D steelN = LoadCc0("forged_steel", "nor_gl", true);
+            Texture2D leathD = LoadCc0("worn_leather", "diff", false);
+            Texture2D leathN = LoadCc0("worn_leather", "nor_gl", true);
+            Texture2D linenD = LoadCc0("woven_linen", "diff", false);
+            Texture2D linenN = LoadCc0("woven_linen", "nor_gl", true);
+            Texture2D poreN = ConfigTex("Assets/Art/Generals/SharedTextures/Skin_Pore_Normal.png", true, false, 512, clamp: false, highQuality: true, aniso: 12);
+            Texture2D eyeBrownD = ConfigTex("Assets/Art/Generals/SharedTextures/Eye_DarkBrown.png", false, true, 512, clamp: true, highQuality: true, mipBias: -0.45f, aniso: 16);
 
             Texture2D splatTex = ConfigTex("Assets/Art/Environment/Textures/Battlefield_SplatMap.png", false, false, 1024, hasAlpha: true, clamp: true);
             Texture2D waterNorm = ConfigTex("Assets/Art/Environment/Textures/Water_RippleNormal.png", true, false, 512);
@@ -339,13 +358,18 @@ namespace RiverMarch.Editor
 
             var b = new MaterialBank
             {
-                Blade = CreateLitMat("Assets/Art/Materials/Weapon_Blade.mat", new Color(0.86f, 0.90f, 0.94f), 0.92f, 0.85f, allowReflections: true),
-                Gold = CreateLitMat("Assets/Art/Materials/Weapon_Gold.mat", new Color(0.88f, 0.68f, 0.28f), 0.86f, 0.74f, allowReflections: true),
-                Leather = CreateLitMat("Assets/Art/Materials/Weapon_Leather.mat", new Color(0.36f, 0.22f, 0.14f), 0.04f, 0.30f),
-                LeatherDark = CreateLitMat("Assets/Art/Materials/Weapon_LeatherDark.mat", new Color(0.19f, 0.13f, 0.10f), 0.04f, 0.32f),
-                Wood = CreateLitMat("Assets/Art/Materials/Weapon_Wood.mat", new Color(0.55f, 0.42f, 0.30f), 0.0f, 0.24f, 0.8f, woodD, woodN),
-                Cream = CreateLitMat("Assets/Art/Materials/Weapon_Cream.mat", new Color(0.86f, 0.80f, 0.68f), 0.0f, 0.20f),
-                Skin = CreateLitMat("Assets/Art/Materials/Soldier_Skin.mat", Color.white, 0.0f, 0.22f, baseMap: faceTex),
+                // Keep forged_steel normal for crisp micro-grain while using bright clean F0 albedo (metal_plate_02 diff is dark ~0.25 which crushed shadowed metallic blades to black!)
+                Blade = CreateLitMat("Assets/Art/Materials/Weapon_Blade.mat", new Color(0.86f, 0.90f, 0.95f), 0.78f, 0.80f, 0.42f, null, steelN, allowReflections: true),
+                Gold = CreateLitMat("Assets/Art/Materials/Weapon_Gold.mat", new Color(0.98f, 0.78f, 0.32f), 0.78f, 0.72f, 0.36f, null, steelN, allowReflections: true),
+                Leather = CreateLitMat("Assets/Art/Materials/Weapon_Leather.mat", new Color(0.68f, 0.48f, 0.34f), 0.04f, 0.34f, 0.85f, leathD, leathN),
+                LeatherDark = CreateLitMat("Assets/Art/Materials/Weapon_LeatherDark.mat", new Color(0.32f, 0.22f, 0.17f), 0.04f, 0.36f, 0.85f, leathD, leathN),
+                Wood = CreateLitMat("Assets/Art/Materials/Weapon_Wood.mat", new Color(0.62f, 0.46f, 0.32f), 0.02f, 0.32f, 0.85f, woodD, woodN),
+                Cream = CreateLitMat("Assets/Art/Materials/Weapon_Cream.mat", new Color(0.88f, 0.82f, 0.70f), 0.0f, 0.22f, 0.35f, linenD, linenN),
+                Skin = CreateLitMat("Assets/Art/Materials/Soldier_Skin.mat", Color.white, 0.0f, 0.26f, baseMap: faceTex),
+                SkinPoreNormal = poreN,
+                ForgedSteelNormal = steelN,
+                WornLeatherNormal = leathN,
+                WovenLinenNormal = linenN,
 
                 AllyCloth = CreateLitMat("Assets/Art/Materials/Soldier_Ally_Cloth.mat", new Color(0.14f, 0.44f, 0.40f), 0.0f, 0.14f, baseMap: clothAlb),
                 AllyArmor = CreateLitMat("Assets/Art/Materials/Soldier_Ally_Armor.mat", new Color(0.84f, 0.72f, 0.56f), 0.52f, 0.56f, 1.0f, lamAlb, lamNrm, allowReflections: true),
@@ -363,7 +387,7 @@ namespace RiverMarch.Editor
                 TentHan = CreateLitMat("Assets/Art/Materials/Env_TentHan.mat", Color.white, 0.0f, 0.10f, 1.25f, tentHanAlb, tentCmdNrm, doubleSided: true),
                 TentWei = CreateLitMat("Assets/Art/Materials/Env_TentWei.mat", Color.white, 0.0f, 0.10f, 1.25f, tentWeiAlb, tentCmdNrm, doubleSided: true),
                 TentCurtain = CreateLitMat("Assets/Art/Materials/Env_TentCurtain.mat", new Color(0.14f, 0.10f, 0.08f), 0.0f, 0.08f, 0.8f, clothAlb, tentN, doubleSided: true),
-                DarkIron = CreateLitMat("Assets/Art/Materials/Env_DarkIron.mat", new Color(0.22f, 0.23f, 0.26f), 0.78f, 0.46f, allowReflections: true),
+                DarkIron = CreateLitMat("Assets/Art/Materials/Env_DarkIron.mat", new Color(0.46f, 0.50f, 0.56f), 0.65f, 0.52f, 0.60f, null, steelN, allowReflections: true),
                 Ember = CreateLitMat("Assets/Art/Materials/Env_Ember.mat", Color.white, 0.0f, 0.14f, baseMap: emberAlb),
             };
             b.Ember.EnableKeyword("_EMISSION");
@@ -376,6 +400,18 @@ namespace RiverMarch.Editor
             EditorUtility.SetDirty(b.Ember);
             EditorUtility.SetDirty(b.AllyArmor);
             EditorUtility.SetDirty(b.EnemyArmor);
+
+            // Dedicated 3D eyeball shader material (dual cornea catchlight + upper-eyelid AO + lower iris bounce)
+            Shader eyeSh = Shader.Find("RiverMarch/URP_CharacterEye") ?? FindUrpLit();
+            b.CharEyeBrown = CreateOrLoadMat("Assets/Art/Materials/Char_Eye_Brown.mat", eyeSh);
+            b.CharEyeBrown.enableInstancing = false;
+            if (eyeBrownD != null) b.CharEyeBrown.SetTexture("_BaseMap", eyeBrownD);
+            b.CharEyeBrown.SetColor("_BaseColor", new Color(1f, 0.98f, 0.96f, 1f));
+            if (b.CharEyeBrown.HasProperty("_CorneaSmoothness")) b.CharEyeBrown.SetFloat("_CorneaSmoothness", 0.96f);
+            if (b.CharEyeBrown.HasProperty("_CatchlightStrength")) b.CharEyeBrown.SetFloat("_CatchlightStrength", 1.25f);
+            if (b.CharEyeBrown.HasProperty("_LidOcclusion")) b.CharEyeBrown.SetFloat("_LidOcclusion", 0.40f);
+            if (b.CharEyeBrown.HasProperty("_IrisGlow")) b.CharEyeBrown.SetFloat("_IrisGlow", 0.24f);
+            EditorUtility.SetDirty(b.CharEyeBrown);
 
             // Shared PBR materials for modular rigged general attachments (capes, skirts, tassets, hair, ribbons)
             b.GeneralModMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
@@ -400,9 +436,9 @@ namespace RiverMarch.Editor
             AddModMat("Mod_Hair_Raven", 0.04f, 0.46f, 0.95f, modHairN, false);
             AddModMat("Mod_Hair_Crimson", 0.04f, 0.40f, 0.95f, modHairN, false);
 
-            // Unified single-atlas 1024x1024 PBR Soldier materials (URP_SoldierLit + GPU-instanced URP_SoldierBAT)
-            Texture2D sAlb = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_Albedo.png", false, true, 1024, clamp: true);
-            Texture2D sNrm = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_Normal.png", true, false, 1024, clamp: true);
+            // Unified single-atlas 1024x1024 PBR Soldier materials (HQ compression + crisp mip bias for sharper close-up faces/armor)
+            Texture2D sAlb = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_Albedo.png", false, true, 1024, clamp: true, highQuality: true, mipBias: -0.35f, aniso: 12);
+            Texture2D sNrm = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_Normal.png", true, false, 1024, clamp: true, highQuality: true, mipBias: -0.35f, aniso: 12);
             Texture2D sMsao = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_MSAO.png", false, false, 1024, hasAlpha: true, clamp: true);
             Texture2D sMask = ConfigTex("Assets/Art/Soldiers/Textures/Soldier_Atlas_Mask.png", false, false, 1024, hasAlpha: true, clamp: true);
             Shader sLitSh = Shader.Find("RiverMarch/URP_SoldierLit") ?? FindUrpLit();
@@ -445,29 +481,53 @@ namespace RiverMarch.Editor
             b.SoldierBat.SetFloat("_MudHeight", 0.54f);
             EditorUtility.SetDirty(b.SoldierBat);
 
-            // 4-Layer CC0 PBR Triplanar/Splatmap Terrain
+            // 4-Layer Real 2K PBR Triplanar/Splatmap Terrain (prefer newly staged PBR Material Bundle Vol1 textures)
+            const string pbrTerrDir = "Assets/ThirdParty/PBRTerrain";
+            void EnsureTerrainNormal(string rel)
+            {
+                var ti = AssetImporter.GetAtPath(rel) as TextureImporter;
+                if (ti != null && ti.textureType != TextureImporterType.NormalMap)
+                {
+                    ti.textureType = TextureImporterType.NormalMap;
+                    ti.SaveAndReimport();
+                }
+            }
+            EnsureTerrainNormal($"{pbrTerrDir}/Grass_Normal.png");
+            EnsureTerrainNormal($"{pbrTerrDir}/Dirt_Normal.png");
+            EnsureTerrainNormal($"{pbrTerrDir}/Rock_Normal.png");
+            EnsureTerrainNormal($"{pbrTerrDir}/Road_Normal.png");
+
+            Texture2D pGrassD = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Grass_Albedo.png");
+            Texture2D pGrassN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Grass_Normal.png");
+            Texture2D pDirtD = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Dirt_Albedo.png");
+            Texture2D pDirtN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Dirt_Normal.png");
+            Texture2D pRockD = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Rock_Albedo.png");
+            Texture2D pRockN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Rock_Normal.png");
+            Texture2D pRoadD = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Road_Albedo.png");
+            Texture2D pRoadN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{pbrTerrDir}/Road_Normal.png");
+
             Shader terrSh = Shader.Find("RiverMarch/URP_BattlefieldTerrain") ?? FindUrpLit();
             b.Terrain = CreateOrLoadMat("Assets/Art/Materials/Env_BattlefieldTerrain.mat", terrSh);
             b.Terrain.SetTexture("_SplatMap", splatTex);
             b.Terrain.SetFloat("_WorldSize", BattleTerrainHeight.WorldSize);
             b.Terrain.SetFloat("_WaterLevel", BattleTerrainHeight.WaterLevel);
-            b.Terrain.SetTexture("_DirtAlbedo", dirtD);
-            b.Terrain.SetTexture("_DirtNormal", dirtN);
-            b.Terrain.SetColor("_DirtTint", new Color(1.05f, 0.94f, 0.78f));
-            b.Terrain.SetFloat("_DirtTile", 0.20f);
-            b.Terrain.SetTexture("_GrassAlbedo", grassD);
-            b.Terrain.SetTexture("_GrassNormal", grassN);
-            b.Terrain.SetColor("_GrassTint", new Color(0.84f, 0.90f, 0.68f));
-            b.Terrain.SetFloat("_GrassTile", 0.14f);
-            b.Terrain.SetTexture("_RockAlbedo", rockD);
-            b.Terrain.SetTexture("_RockNormal", rockN);
-            b.Terrain.SetColor("_RockTint", new Color(0.82f, 0.78f, 0.72f));
-            b.Terrain.SetFloat("_RockTile", 0.085f);
-            b.Terrain.SetTexture("_PebbleAlbedo", pebD);
-            b.Terrain.SetTexture("_PebbleNormal", pebN);
-            b.Terrain.SetColor("_PebbleTint", new Color(0.76f, 0.72f, 0.64f));
-            b.Terrain.SetFloat("_PebbleTile", 0.26f);
-            b.Terrain.SetFloat("_BumpScale", 1.15f);
+            b.Terrain.SetTexture("_DirtAlbedo", pDirtD != null ? pDirtD : dirtD);
+            b.Terrain.SetTexture("_DirtNormal", pDirtN != null ? pDirtN : dirtN);
+            b.Terrain.SetColor("_DirtTint", new Color(0.84f, 0.76f, 0.64f));
+            b.Terrain.SetFloat("_DirtTile", 0.24f);
+            b.Terrain.SetTexture("_GrassAlbedo", pGrassD != null ? pGrassD : grassD);
+            b.Terrain.SetTexture("_GrassNormal", pGrassN != null ? pGrassN : grassN);
+            b.Terrain.SetColor("_GrassTint", new Color(0.72f, 0.74f, 0.56f));
+            b.Terrain.SetFloat("_GrassTile", 0.18f);
+            b.Terrain.SetTexture("_RockAlbedo", pRockD != null ? pRockD : rockD);
+            b.Terrain.SetTexture("_RockNormal", pRockN != null ? pRockN : rockN);
+            b.Terrain.SetColor("_RockTint", new Color(0.78f, 0.74f, 0.68f));
+            b.Terrain.SetFloat("_RockTile", 0.095f);
+            b.Terrain.SetTexture("_PebbleAlbedo", pRoadD != null ? pRoadD : pebD);
+            b.Terrain.SetTexture("_PebbleNormal", pRoadN != null ? pRoadN : pebN);
+            b.Terrain.SetColor("_PebbleTint", new Color(0.72f, 0.68f, 0.60f));
+            b.Terrain.SetFloat("_PebbleTile", 0.28f);
+            b.Terrain.SetFloat("_BumpScale", 1.45f);
             EditorUtility.SetDirty(b.Terrain);
 
             // Shallow Sparkling Creek Water
@@ -481,26 +541,26 @@ namespace RiverMarch.Editor
             b.Water.SetFloat("_BumpStrength", 0.42f);
             EditorUtility.SetDirty(b.Water);
 
-            // GPU-Instanced Swaying Wild Steppe Grass (gritty muted olive-sage & dry autumn gold!)
+            // GPU-Instanced Swaying Wild Steppe Grass (grounded olive-moss & dry autumn straw!)
             Shader grassSh = Shader.Find("RiverMarch/URP_WindGrass") ?? FindUrpLit();
             b.WindGrass = CreateOrLoadMat("Assets/Art/Materials/Env_WindGrass.mat", grassSh);
             b.WindGrass.enableInstancing = true;
-            b.WindGrass.SetColor("_BaseColor", new Color(0.11f, 0.13f, 0.07f, 1f));
-            b.WindGrass.SetColor("_TipColor", new Color(0.28f, 0.31f, 0.15f, 1f));
-            b.WindGrass.SetColor("_DryTipColor", new Color(0.48f, 0.38f, 0.18f, 1f));
-            b.WindGrass.SetFloat("_FadeStart", 30f);
-            b.WindGrass.SetFloat("_FadeEnd", 52f);
+            b.WindGrass.SetColor("_BaseColor", new Color(0.14f, 0.21f, 0.09f, 1f));
+            b.WindGrass.SetColor("_TipColor", new Color(0.28f, 0.36f, 0.16f, 1f));
+            b.WindGrass.SetColor("_DryTipColor", new Color(0.48f, 0.43f, 0.24f, 1f));
+            b.WindGrass.SetFloat("_FadeStart", 55f);
+            b.WindGrass.SetFloat("_FadeEnd", 130f);
             EditorUtility.SetDirty(b.WindGrass);
 
             b.RiverReedMat = CreateOrLoadMat("Assets/Art/Materials/Env_RiverReeds.mat", grassSh);
             b.RiverReedMat.enableInstancing = true;
-            b.RiverReedMat.SetColor("_BaseColor", new Color(0.12f, 0.15f, 0.09f, 1f));
-            b.RiverReedMat.SetColor("_TipColor", new Color(0.46f, 0.38f, 0.20f, 1f));
-            b.RiverReedMat.SetColor("_DryTipColor", new Color(0.58f, 0.46f, 0.24f, 1f));
+            b.RiverReedMat.SetColor("_BaseColor", new Color(0.26f, 0.48f, 0.24f, 1f));
+            b.RiverReedMat.SetColor("_TipColor", new Color(0.76f, 0.72f, 0.38f, 1f));
+            b.RiverReedMat.SetColor("_DryTipColor", new Color(0.94f, 0.86f, 0.52f, 1f));
             b.RiverReedMat.SetFloat("_WindStrength", 0.32f);
             b.RiverReedMat.SetFloat("_WindSpeed", 1.55f);
-            b.RiverReedMat.SetFloat("_FadeStart", 36f);
-            b.RiverReedMat.SetFloat("_FadeEnd", 60f);
+            b.RiverReedMat.SetFloat("_FadeStart", 60f);
+            b.RiverReedMat.SetFloat("_FadeEnd", 125f);
             EditorUtility.SetDirty(b.RiverReedMat);
 
             // Alpha-Cutout Subsurface-Lit Chinese Pine Needle Boughs (per-tree ink-pine / autumn bronze variety!)
@@ -683,58 +743,7 @@ namespace RiverMarch.Editor
 
         private static VolumeProfile CreateOrUpdateBattleVolumeProfile()
         {
-            const string path = "Assets/Settings/RiverMarchBattleProfile.asset";
-            if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
-            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, path);
-
-            T AddPersistent<T>() where T : VolumeComponent
-            {
-                var comp = profile.Add<T>(true);
-                comp.hideFlags = HideFlags.HideInHierarchy | HideFlags.HideInInspector;
-                // CRITICAL: Persist sub-asset inside the VolumeProfile file so components never serialize as {fileID: 0}!
-                AssetDatabase.AddObjectToAsset(comp, profile);
-                EditorUtility.SetDirty(comp);
-                return comp;
-            }
-
-            var tone = AddPersistent<Tonemapping>();
-            tone.mode.Override(TonemappingMode.ACES);
-
-            var colorAdj = AddPersistent<ColorAdjustments>();
-            colorAdj.postExposure.Override(0.42f);
-            colorAdj.contrast.Override(10f);
-            colorAdj.saturation.Override(2f);
-            colorAdj.colorFilter.Override(new Color(1.0f, 0.99f, 0.95f, 1f));
-
-            // Subtle late-autumn golden-hour SplitToning (neutral 0.5 center so shadows never turn indigo-purple!)
-            var split = AddPersistent<SplitToning>();
-            split.shadows.Override(new Color(0.47f, 0.49f, 0.54f, 1f));
-            split.highlights.Override(new Color(0.68f, 0.60f, 0.48f, 1f));
-            split.balance.Override(8f);
-
-            var smh = AddPersistent<ShadowsMidtonesHighlights>();
-            smh.shadows.Override(new Vector4(0.99f, 0.99f, 1.01f, 0.0f));
-            smh.midtones.Override(new Vector4(1.03f, 1.01f, 0.97f, 0.02f));
-            smh.highlights.Override(new Vector4(1.06f, 1.02f, 0.95f, 0.04f));
-
-            var bloom = AddPersistent<Bloom>();
-            bloom.threshold.Override(1.02f);
-            bloom.intensity.Override(0.30f);
-            bloom.scatter.Override(0.62f);
-            bloom.clamp.Override(6.0f);
-
-            var vig = AddPersistent<Vignette>();
-            vig.intensity.Override(0.18f);
-            vig.smoothness.Override(0.48f);
-
-            // Transient combat-impact chromatic aberration pulse (0 at rest, driven by BattleFeedback on runtime profile clone)
-            var ca = AddPersistent<ChromaticAberration>();
-            ca.intensity.Override(0f);
-
-            EditorUtility.SetDirty(profile);
-            AssetDatabase.SaveAssets();
-            return profile;
+            return RiverMarchAAARenderPipeline.CreateOrUpdateAAAProfile("Assets/Settings/RiverMarchBattleProfile.asset");
         }
 
         private static void GenerateSplatAndSoldierTextures()
@@ -757,17 +766,25 @@ namespace RiverMarch.Editor
                     float n2 = Mathf.PerlinNoise(wx * 0.28f + 33.1f, wz * 0.28f + 19.8f);
 
                     float roadDist = BattleTerrainHeight.SampleRoadDistance(wx, wz);
-                    float wDirt = 1f - Mathf.SmoothStep(3.0f, 7.6f, roadDist + (n2 - 0.5f) * 2.4f);
-                    // Trampled earth patches at south & north staging zones & camps
-                    float campS = 1f - Mathf.SmoothStep(8f, 18f, new Vector2(wx * 0.6f, wz + 19f).magnitude + (n1 - 0.5f) * 6f);
-                    float campN = 1f - Mathf.SmoothStep(8f, 19f, new Vector2(wx * 0.6f, wz - 17f).magnitude + (n1 - 0.5f) * 6f);
-                    wDirt = Mathf.Max(wDirt, Mathf.Max(campS, campN) * 0.62f);
+                    float wDirt = 1f - BattleTerrainHeight.SmoothStep(3.0f, 7.6f, roadDist + (n2 - 0.5f) * 2.4f);
+                    // Trampled earth patches at forward camps, rear main camps (z=+-105), and east/west flank outposts (x=+-118)
+                    float campS = 1f - BattleTerrainHeight.SmoothStep(8f, 20f, new Vector2(wx * 0.6f, wz + 19f).magnitude + (n1 - 0.5f) * 6f);
+                    float campN = 1f - BattleTerrainHeight.SmoothStep(8f, 21f, new Vector2(wx * 0.6f, wz - 17f).magnitude + (n1 - 0.5f) * 6f);
+                    float mainS = 1f - BattleTerrainHeight.SmoothStep(24f, 52f, new Vector2(wx * 0.72f, wz + 106f).magnitude + (n1 - 0.5f) * 10f);
+                    float mainN = 1f - BattleTerrainHeight.SmoothStep(28f, 58f, new Vector2(wx * 0.72f, wz - 110f).magnitude + (n1 - 0.5f) * 10f);
+                    float flankW = 1f - BattleTerrainHeight.SmoothStep(16f, 38f, new Vector2(wx + 118f, wz - 14f).magnitude + (n1 - 0.5f) * 8f);
+                    float flankE = 1f - BattleTerrainHeight.SmoothStep(16f, 38f, new Vector2(wx - 120f, wz + 18f).magnitude + (n1 - 0.5f) * 8f);
+                    float camps = Mathf.Max(Mathf.Max(campS, campN), Mathf.Max(Mathf.Max(mainS, mainN), Mathf.Max(flankW, flankE)));
+                    wDirt = Mathf.Max(wDirt, camps * 0.68f);
 
                     float creekSd = BattleTerrainHeight.SampleCreekSignedDist(wx, wz);
-                    float wPebble = (1f - Mathf.SmoothStep(-0.4f, 2.4f, creekSd + (n2 - 0.5f) * 1.4f)) * (1f - Mathf.SmoothStep(36f, 58f, Mathf.Abs(wx)));
+                    float wPebble = (1f - BattleTerrainHeight.SmoothStep(-0.4f, 2.8f, creekSd + (n2 - 0.5f) * 1.4f)) * (1f - BattleTerrainHeight.SmoothStep(185f, 285f, Mathf.Abs(wx)));
 
-                    float wRock = Mathf.SmoothStep(0.08f, 0.26f, slope + (n1 - 0.5f) * 0.09f + Mathf.Max(0f, h - 10f) * 0.015f);
-                    float wGrass = Mathf.Clamp01(1f - Mathf.Max(wDirt, Mathf.Max(wRock, wPebble)));
+                    float wRock = BattleTerrainHeight.SmoothStep(0.08f, 0.26f, slope + (n1 - 0.5f) * 0.09f + Mathf.Max(0f, h - 10f) * 0.015f);
+                    // A road crossing the water should expose the riverbed, not paint a strip over it.
+                    wDirt *= (1f - wPebble) * (1f - wRock);
+                    wRock *= 1f - wPebble;
+                    float wGrass = Mathf.Clamp01(1f - wDirt - wRock - wPebble);
 
                     float sum = Mathf.Max(0.0001f, wDirt + wGrass + wRock + wPebble);
                     spx[y * sw + x] = new Color(wDirt / sum, wGrass / sum, wRock / sum, wPebble / sum);
@@ -866,7 +883,7 @@ namespace RiverMarch.Editor
 
         private static Mesh BuildAndSaveTerrainMesh()
         {
-            const int res = 140;
+            const int res = 220;
             float size = BattleTerrainHeight.WorldSize;
             var verts = new Vector3[(res + 1) * (res + 1)];
             var uvs = new Vector2[verts.Length];
@@ -902,9 +919,9 @@ namespace RiverMarch.Editor
 
         private static Mesh BuildAndSaveCreekWaterMesh()
         {
-            const int nx = 96;
+            const int nx = 160;
             const int nz = 12;
-            const float halfX = 64f;
+            const float halfX = 280f;
             var verts = new Vector3[(nx + 1) * (nz + 1)];
             var cols = new Color[verts.Length];
             var uvs = new Vector2[verts.Length];
@@ -924,7 +941,7 @@ namespace RiverMarch.Editor
                     float depth = Mathf.Clamp01((BattleTerrainHeight.WaterLevel - bedY) / 0.34f);
                     verts[vi] = new Vector3(wx, BattleTerrainHeight.WaterLevel, wz);
                     cols[vi] = new Color(depth, depth, depth, 1f);
-                    uvs[vi] = new Vector2(ux * 10f, iz / (float)nz);
+                    uvs[vi] = new Vector2(ux * 36f, iz / (float)nz);
                     vi++;
                 }
             }
@@ -1122,9 +1139,13 @@ namespace RiverMarch.Editor
             return ctrl;
         }
 
-        private static Material ResolveSlotMat(string slotName, Material primaryBodyMat, MaterialBank mats, bool isEnemySoldier = false)
+        private static Material ResolveSlotMat(string slotName, Material primaryBodyMat, MaterialBank mats, bool isEnemySoldier = false, Material headMat = null)
         {
             string raw = slotName ?? "";
+            if (mats.CharEyeBrown != null && (raw.IndexOf("char_eye", StringComparison.OrdinalIgnoreCase) >= 0 || raw.IndexOf("_eye", StringComparison.OrdinalIgnoreCase) >= 0))
+                return mats.CharEyeBrown;
+            if (headMat != null && raw.IndexOf("_head", StringComparison.OrdinalIgnoreCase) >= 0)
+                return headMat;
             if (mats.GeneralModMats != null)
             {
                 foreach (var kv in mats.GeneralModMats)
@@ -1151,7 +1172,7 @@ namespace RiverMarch.Editor
             return primaryBodyMat;
         }
 
-        private static void ApplyMaterialsToHierarchy(GameObject root, Material primaryBodyMat, MaterialBank mats, bool isEnemySoldier = false)
+        private static void ApplyMaterialsToHierarchy(GameObject root, Material primaryBodyMat, MaterialBank mats, bool isEnemySoldier = false, Material headMat = null)
         {
             foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
             {
@@ -1160,7 +1181,7 @@ namespace RiverMarch.Editor
                 var replaced = new Material[shared.Length];
                 for (int i = 0; i < shared.Length; i++)
                 {
-                    replaced[i] = ResolveSlotMat(shared[i] != null ? shared[i].name : r.name, primaryBodyMat, mats, isEnemySoldier);
+                    replaced[i] = ResolveSlotMat(shared[i] != null ? shared[i].name : r.name, primaryBodyMat, mats, isEnemySoldier, headMat);
                 }
                 r.sharedMaterials = replaced;
                 r.shadowCastingMode = ShadowCastingMode.On;
@@ -1175,16 +1196,74 @@ namespace RiverMarch.Editor
             string fbxPath = $"{folder}/{gen}.fbx";
             if (!File.Exists(fbxPath)) return null;
 
-            Texture2D baseTex = ConfigTex($"{texDir}/{gen}_BaseColor_2048.png", false, true, 2048);
-            Texture2D normTex = ConfigTex($"{texDir}/{gen}_Normal_1024.png", true, false, 1024);
-            Texture2D msTex = ConfigTex($"{texDir}/{gen}_MetallicSmoothness_1024.png", false, false, 1024, hasAlpha: true);
-            Texture2D aoTex = ConfigTex($"{texDir}/{gen}_AO_1024.png", false, false, 1024);
+            Texture2D baseTex = ConfigTex($"{texDir}/{gen}_BaseColor_2048.png", false, true, 2048, clamp: true, highQuality: true, mipBias: -0.45f, aniso: 16);
+            Texture2D normTex = ConfigTex($"{texDir}/{gen}_Normal_1024.png", true, false, 1024, clamp: true, highQuality: true, mipBias: -0.35f, aniso: 16);
+            Texture2D msTex = ConfigTex($"{texDir}/{gen}_MetallicSmoothness_1024.png", false, false, 1024, hasAlpha: true, clamp: true, highQuality: true, aniso: 12);
+            Texture2D aoTex = ConfigTex($"{texDir}/{gen}_AO_1024.png", false, false, 1024, clamp: true, aniso: 8);
 
-            Material bodyMat = CreateLitMat($"{folder}/{gen}_URP.mat", Color.white, 0.25f, 0.42f, 1.05f, baseTex, normTex, msTex, aoTex, allowReflections: true);
+            Material bodyMat = CreateLitMat($"{folder}/{gen}_URP.mat", Color.white, 0.25f, 0.42f, 1.0f, baseTex, normTex, msTex, aoTex, allowReflections: true);
+            if (mats.ForgedSteelNormal != null)
+            {
+                bodyMat.SetTexture("_DetailNormalMap", mats.ForgedSteelNormal);
+                bodyMat.SetTextureScale("_DetailAlbedoMap", new Vector2(12f, 12f));
+                bodyMat.SetFloat("_DetailNormalMapScale", 0.20f);
+                bodyMat.EnableKeyword("_DETAIL_SCALED");
+                EditorUtility.SetDirty(bodyMat);
+            }
+
+            // Dedicated independent Head material slot using RiverMarch/URP_CharacterSkin (Wrap SSS + dual-lobe specular + micro pores)
+            Material headMat = null;
+            string headBasePath = $"{texDir}/{gen}_Head_BaseColor_1024.png";
+            if (File.Exists(headBasePath))
+            {
+                Texture2D hBase = ConfigTex(headBasePath, false, true, 1024, clamp: true, highQuality: true, mipBias: -0.55f, aniso: 16);
+                Texture2D hNorm = ConfigTex($"{texDir}/{gen}_Head_Normal_1024.png", true, false, 1024, clamp: true, highQuality: true, mipBias: -0.40f, aniso: 16);
+                Texture2D hMs = ConfigTex($"{texDir}/{gen}_Head_MetallicSmoothness_1024.png", false, false, 1024, hasAlpha: true, clamp: true, highQuality: true, aniso: 12);
+                Texture2D hAo = ConfigTex($"{texDir}/{gen}_Head_AO_1024.png", false, false, 1024, clamp: true, aniso: 8);
+                Texture2D hMask = ConfigTex($"{texDir}/{gen}_Head_SkinMask_1024.png", false, false, 1024, clamp: true, highQuality: true, aniso: 8);
+                Shader skinSh = Shader.Find("RiverMarch/URP_CharacterSkin");
+                if (skinSh != null)
+                {
+                    headMat = CreateOrLoadMat($"{folder}/{gen}_Head_URP.mat", skinSh);
+                    headMat.enableInstancing = false;
+                    headMat.SetTexture("_BaseMap", hBase);
+                    headMat.SetColor("_BaseColor", Color.white);
+                    if (hNorm != null) headMat.SetTexture("_BumpMap", hNorm);
+                    headMat.SetFloat("_BumpScale", 0.72f);
+                    if (hMs != null) headMat.SetTexture("_MetallicGlossMap", hMs);
+                    headMat.SetFloat("_Metallic", 1.0f);
+                    headMat.SetFloat("_Smoothness", 1.0f);
+                    if (hAo != null) headMat.SetTexture("_OcclusionMap", hAo);
+                    headMat.SetFloat("_OcclusionStrength", 0.80f);
+                    if (hMask != null) headMat.SetTexture("_SkinMaskMap", hMask);
+                    if (mats.SkinPoreNormal != null) headMat.SetTexture("_DetailNormalMap", mats.SkinPoreNormal);
+                    headMat.SetFloat("_DetailTile", 24f);
+                    headMat.SetFloat("_DetailBumpScale", 0.20f);
+                    headMat.SetColor("_SubsurfaceColor", new Color(0.88f, 0.28f, 0.16f, 1f));
+                    headMat.SetFloat("_SubsurfaceWrap", 0.44f);
+                    headMat.SetFloat("_SubsurfaceStrength", 0.50f);
+                    headMat.SetFloat("_ShadowLift", 0.14f);
+                    headMat.SetColor("_RimColor", new Color(1.0f, 0.88f, 0.70f, 0.26f));
+                    headMat.SetFloat("_RimPower", 3.8f);
+                    headMat.SetFloat("_AlbedoLift", 1.04f);
+                    headMat.SetFloat("_Saturation", 1.04f);
+                    EditorUtility.SetDirty(headMat);
+                }
+                else
+                {
+                    headMat = CreateLitMat($"{folder}/{gen}_Head_URP.mat", Color.white, 0.20f, 0.44f, 0.72f, hBase, hNorm, hMs, hAo, allowReflections: true);
+                }
+            }
+
             var mi = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
             if (mi != null)
             {
+                mi.optimizeMeshPolygons = false;
                 mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"{gen}_PBR"), bodyMat);
+                if (headMat != null)
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"{gen}_Head"), headMat);
+                if (mats.CharEyeBrown != null)
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "Char_Eye_Brown"), mats.CharEyeBrown);
                 mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "blade"), mats.Blade);
                 mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "gold"), mats.Gold);
                 mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "leather"), mats.Leather);
@@ -1204,7 +1283,7 @@ namespace RiverMarch.Editor
             GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
             GameObject temp = (GameObject)PrefabUtility.InstantiatePrefab(fbxAsset);
             temp.name = gen;
-            ApplyMaterialsToHierarchy(temp, bodyMat, mats, false);
+            ApplyMaterialsToHierarchy(temp, bodyMat, mats, false, headMat);
             var anim = temp.GetComponentInChildren<Animator>(true) ?? temp.AddComponent<Animator>();
             anim.runtimeAnimatorController = ctrl;
             anim.applyRootMotion = false;
@@ -1244,7 +1323,7 @@ namespace RiverMarch.Editor
             }
 
             int smrCount = temp.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
-            Debug.Log($"[GeneralV2] {gen}: subMeshes={smrCount}, springChains={spring.ChainCount}");
+            Debug.Log($"[GeneralV2] {gen}: subMeshes={smrCount}, springChains={spring.ChainCount}, hasHeadSlot={headMat != null}");
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(temp, $"Assets/Prefabs/Generals/{gen}.prefab");
             UnityEngine.Object.DestroyImmediate(temp);
             return prefab;
@@ -1286,6 +1365,7 @@ namespace RiverMarch.Editor
             }
 
             AnimatorController ctrl = BuildAnimatorController(fbxPath, "Assets/Art/Soldiers/Soldier.controller", includeSoldierClips: true);
+            TroopMotionSetup.Install(ctrl);
             GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
             GameObject batAsset = AssetDatabase.LoadAssetAtPath<GameObject>(batFbxPath);
 
@@ -1621,7 +1701,7 @@ namespace RiverMarch.Editor
             {
                 sun.name = "SunLight";
                 sun.type = LightType.Directional;
-                sun.color = new Color(1.0f, 0.86f, 0.66f);
+                sun.color = new Color(1.0f, 0.89f, 0.74f);
                 sun.intensity = 3.45f;
                 sun.shadows = LightShadows.Soft;
                 sun.shadowStrength = 0.72f;
@@ -1634,25 +1714,27 @@ namespace RiverMarch.Editor
             if (mats.Skybox != null) RenderSettings.skybox = mats.Skybox;
             // Balanced golden-hour Trilight ambient (soft sky, warm golden horizon bounce, warm earth fill)
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.58f, 0.63f, 0.72f);
-            RenderSettings.ambientEquatorColor = new Color(0.76f, 0.66f, 0.52f);
-            RenderSettings.ambientGroundColor = new Color(0.42f, 0.36f, 0.28f);
+            RenderSettings.ambientSkyColor = new Color(0.57f, 0.67f, 0.80f);
+            RenderSettings.ambientEquatorColor = new Color(0.67f, 0.67f, 0.65f);
+            RenderSettings.ambientGroundColor = new Color(0.40f, 0.36f, 0.32f);
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
             RenderSettings.reflectionIntensity = 0.85f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.58f, 0.60f, 0.64f);
-            RenderSettings.fogDensity = 0.0042f;
+            RenderSettings.fogDensity = 0.0018f;
 
             // Battlefield-wide ReflectionProbe (LDR-safe so it never injects FP16 INF into Bloom!)
             var probeGo = new GameObject("BattlefieldReflectionProbe");
-            probeGo.transform.position = new Vector3(0f, 10f, 0f);
+            probeGo.transform.position = new Vector3(0f, 14f, 0f);
             var probe = probeGo.AddComponent<ReflectionProbe>();
             probe.mode = ReflectionProbeMode.Realtime;
             probe.refreshMode = ReflectionProbeRefreshMode.OnAwake;
             probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
-            probe.resolution = 256;
-            probe.size = new Vector3(220f, 110f, 220f);
+            probe.resolution = 512;
+            probe.size = new Vector3(900f, 220f, 900f);
+            probe.boxProjection = true;
+            probe.blendDistance = 4f;
             probe.hdr = false;
             probe.intensity = 0.85f;
 
@@ -1670,13 +1752,11 @@ namespace RiverMarch.Editor
             {
                 cam.fieldOfView = 50f;
                 cam.nearClipPlane = 0.15f;
-                cam.farClipPlane = 320f;
+                cam.farClipPlane = 950f;
                 float hx = BattleTerrainHeight.SampleRoadCenterX(-13.2f);
                 cam.transform.position = new Vector3(hx + 1.35f, BattleTerrainHeight.SampleHeight(hx + 1.35f, -19.6f) + 2.85f, -19.6f);
                 cam.transform.LookAt(new Vector3(0f, BattleTerrainHeight.SampleHeight(0f, 2.0f) + 1.65f, 2.0f));
-                var urpCam = cam.GetComponent<UniversalAdditionalCameraData>() ?? cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
-                urpCam.renderPostProcessing = true;
-                urpCam.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                RiverMarchAAARenderPipeline.ConfigureCameraForTAA(cam, TemporalAAQuality.High);
                 if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             }
 
@@ -1704,14 +1784,14 @@ namespace RiverMarch.Editor
                 var grassGo = new GameObject("WildSteppeGrass");
                 grassGo.transform.SetParent(envRoot.transform, false);
                 var gr = grassGo.AddComponent<BattleGrassRenderer>();
-                gr.Configure(props.GrassClumpMesh, mats.WindGrass, 11500, false);
+                gr.Configure(props.GrassClumpMesh, mats.WindGrass, 16500, false);
             }
             if (props.RiverReedMesh != null)
             {
                 var reedGo = new GameObject("CreeksideReeds");
                 reedGo.transform.SetParent(envRoot.transform, false);
                 var rr = reedGo.AddComponent<BattleGrassRenderer>();
-                rr.Configure(props.RiverReedMesh, mats.RiverReedMat, 1600, true);
+                rr.Configure(props.RiverReedMesh, mats.RiverReedMat, 2800, true);
             }
 
             PopulateRealisticProps(envRoot.transform, mats, props);
@@ -1931,15 +2011,174 @@ namespace RiverMarch.Editor
             // 6. GPU Wind-Fluttering Calligraphy War Banners (「汉」 & 「魏」)
             var bannerRoot = new GameObject("WarBanners");
             bannerRoot.transform.SetParent(root, false);
-            float[] bxs = { -9.5f, -4.6f, 4.6f, 9.5f };
+            float[] bxs = { -10.8f, -6.5f, 5.2f, 9.5f };
             foreach (float bx in bxs)
             {
-                CreateWarBanner(bannerRoot.transform, mats, props.BannerClothMesh, bx, -21.5f, true);
-                CreateWarBanner(bannerRoot.transform, mats, props.BannerClothMesh, bx, 14.2f, false);
+                float setback = Mathf.Abs(bx) > 8f ? 2.4f : 0f;
+                CreateWarBanner(bannerRoot.transform, mats, props.BannerClothMesh, bx, -21.5f - setback, true);
+                CreateWarBanner(bannerRoot.transform, mats, props.BannerClothMesh, bx, 14.2f + setback, false);
             }
 
             // 7. Grounded Battlefield Storytelling Clutter (framed crates, hooped barrels, grain sacks, spear racks, broken spears)
             AddBattlefieldClutter(root, mats, props, rng);
+
+            // 8. Expanded 800x800m Multi-Zone Three Kingdoms Valley Layout:
+            //    South Han Main Camp, North Wei Fortress Camp, West Hilltop Outpost, East Cavalry Staging Depot,
+            //    plus sweeping valley forests & flanking cliff boulders!
+            PopulateExpandedValleyZones(root, mats, props, rng);
+        }
+
+        private static void PopulateExpandedValleyZones(Transform root, MaterialBank mats, PropBank props, System.Random rng)
+        {
+            var outer = new GameObject("ExpandedValleyZones");
+            outer.transform.SetParent(root, false);
+
+            void ApplyHanTentMat(GameObject tent)
+            {
+                if (tent == null || mats.TentHan == null) return;
+                foreach (Renderer r in tent.GetComponentsInChildren<Renderer>(true))
+                {
+                    Material[] sm = r.sharedMaterials;
+                    for (int i = 0; i < sm.Length; i++)
+                        if (sm[i] == mats.TentWei) sm[i] = mats.TentHan;
+                    r.sharedMaterials = sm;
+                }
+            }
+
+            // A. South Han Grand Main Camp (z = -84..-132, x = -48..+48)
+            var hanMain = new GameObject("HanGrandCamp");
+            hanMain.transform.SetParent(outer.transform, false);
+            AddBoxCol(PlaceProp(props.Watchtower, hanMain.transform, -22f, -86f, 175f, 1.12f, 0f, "HanMainTower_L"), new Vector3(3.4f, 7f, 3.4f), new Vector3(0f, 3.2f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, hanMain.transform, 22f, -86f, -175f, 1.12f, 0f, "HanMainTower_R"), new Vector3(3.4f, 7f, 3.4f), new Vector3(0f, 3.2f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, hanMain.transform, -44f, -112f, 130f, 1.05f, 0f, "HanRearTower_L"), new Vector3(3.2f, 6.6f, 3.2f), new Vector3(0f, 3f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, hanMain.transform, 44f, -112f, -130f, 1.05f, 0f, "HanRearTower_R"), new Vector3(3.2f, 6.6f, 3.2f), new Vector3(0f, 3f, 0f));
+            var hanPav = PlaceProp(props.TentRound, hanMain.transform, 0f, -114f, 180f, 1.45f, 0f, "HanGrandPavilion");
+            AddCapsuleCol(hanPav, 3.8f, 5.2f, 2.5f);
+            ApplyHanTentMat(hanPav);
+            foreach (Vector3 tp in new[] { new Vector3(-16f, -104f, 20f), new Vector3(16f, -104f, -20f), new Vector3(-28f, -116f, 45f), new Vector3(28f, -116f, -45f), new Vector3(-18f, -128f, 10f), new Vector3(18f, -128f, -10f) })
+                AddBoxCol(PlaceProp(props.TentRidge, hanMain.transform, tp.x, tp.y, tp.z, 1.08f, 0f), new Vector3(4.5f, 3f, 5.8f), new Vector3(0f, 1.4f, 0f));
+            CreatePalisadeRow(hanMain.transform, mats.PineBark, mats.TimberWood, props.StakeMesh, -44f, -24f, -86f);
+            CreatePalisadeRow(hanMain.transform, mats.PineBark, mats.TimberWood, props.StakeMesh, 24f, 44f, -86f);
+            foreach (float bx in new[] { -15f, -7f, 7f, 15f })
+                CreateWarBanner(hanMain.transform, mats, props.BannerClothMesh, bx, -84f, true);
+            foreach (Vector2 bp in new[] { new Vector2(-12f, -85f), new Vector2(12f, -85f), new Vector2(-10f, -106f), new Vector2(10f, -106f) })
+            {
+                var bz = PlaceProp(props.Brazier, hanMain.transform, bp.x, bp.y, 0f, 1.15f, 0f, "HanCampBrazier");
+                if (bz != null)
+                {
+                    AddCapsuleCol(bz, 0.56f, 1.5f, 0.75f);
+                    AddBrazierFire(bz.transform, mats.FireAdditive, mats.SoftParticle);
+                }
+            }
+
+            // B. North Wei Grand Fortress Camp (z = +88..+146, x = -56..+56)
+            var weiMain = new GameObject("WeiGrandCamp");
+            weiMain.transform.SetParent(outer.transform, false);
+            AddBoxCol(PlaceProp(props.Watchtower, weiMain.transform, -24f, 92f, 8f, 1.18f, 0f, "WeiMainTower_L"), new Vector3(3.5f, 7.2f, 3.5f), new Vector3(0f, 3.4f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, weiMain.transform, 24f, 92f, -8f, 1.18f, 0f, "WeiMainTower_R"), new Vector3(3.5f, 7.2f, 3.5f), new Vector3(0f, 3.4f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, weiMain.transform, -50f, 116f, 42f, 1.10f, 0f, "WeiFlankTower_L"), new Vector3(3.3f, 6.8f, 3.3f), new Vector3(0f, 3.2f, 0f));
+            AddBoxCol(PlaceProp(props.Watchtower, weiMain.transform, 50f, 116f, -42f, 1.10f, 0f, "WeiFlankTower_R"), new Vector3(3.3f, 6.8f, 3.3f), new Vector3(0f, 3.2f, 0f));
+            AddCapsuleCol(PlaceProp(props.TentRound, weiMain.transform, 0f, 120f, 0f, 1.55f, 0f, "WeiGrandPavilion"), 4.0f, 5.4f, 2.6f);
+            foreach (Vector3 tp in new[] { new Vector3(-18f, 108f, 160f), new Vector3(18f, 108f, -160f), new Vector3(-34f, 122f, 135f), new Vector3(34f, 122f, -135f), new Vector3(-18f, 136f, 172f), new Vector3(18f, 136f, -172f), new Vector3(-42f, 104f, 120f), new Vector3(42f, 104f, -120f) })
+                AddBoxCol(PlaceProp(props.TentRidge, weiMain.transform, tp.x, tp.y, tp.z, 1.10f, 0f), new Vector3(4.5f, 3f, 5.8f), new Vector3(0f, 1.4f, 0f));
+            CreatePalisadeRow(weiMain.transform, mats.PineBark, mats.TimberWood, props.StakeMesh, -50f, -26f, 92f);
+            CreatePalisadeRow(weiMain.transform, mats.PineBark, mats.TimberWood, props.StakeMesh, 26f, 50f, 92f);
+            foreach (float bx in new[] { -16f, -8f, 8f, 16f })
+                CreateWarBanner(weiMain.transform, mats, props.BannerClothMesh, bx, 88f, false);
+            foreach (Vector2 bp in new[] { new Vector2(-13f, 90f), new Vector2(13f, 90f), new Vector2(-11f, 112f), new Vector2(11f, 112f) })
+            {
+                var bz = PlaceProp(props.Brazier, weiMain.transform, bp.x, bp.y, 0f, 1.18f, 0f, "WeiCampBrazier");
+                if (bz != null)
+                {
+                    AddCapsuleCol(bz, 0.58f, 1.5f, 0.75f);
+                    AddBrazierFire(bz.transform, mats.FireAdditive, mats.SoftParticle);
+                }
+            }
+
+            // C. West Hilltop Outpost (overlooking western river ford, x = -118, z = +14)
+            var westOut = new GameObject("WestFlankOutpost");
+            westOut.transform.SetParent(outer.transform, false);
+            AddBoxCol(PlaceProp(props.Watchtower, westOut.transform, -116f, 16f, 82f, 1.15f, 0f, "WestOutpostTower"), new Vector3(3.4f, 7f, 3.4f), new Vector3(0f, 3.2f, 0f));
+            AddBoxCol(PlaceProp(props.TentRidge, westOut.transform, -126f, 12f, 70f, 1.05f, 0f), new Vector3(4.3f, 2.8f, 5.5f), new Vector3(0f, 1.3f, 0f));
+            AddBoxCol(PlaceProp(props.TentRidge, westOut.transform, -124f, 24f, 105f, 1.0f, 0f), new Vector3(4.3f, 2.8f, 5.5f), new Vector3(0f, 1.3f, 0f));
+            CreateWarBanner(westOut.transform, mats, props.BannerClothMesh, -108f, 18f, false);
+            var wBz = PlaceProp(props.Brazier, westOut.transform, -110f, 12f, 0f, 1.25f, 0f, "WestBeaconBrazier");
+            if (wBz != null)
+            {
+                AddCapsuleCol(wBz, 0.60f, 1.5f, 0.75f);
+                AddBrazierFire(wBz.transform, mats.FireAdditive, mats.SoftParticle);
+            }
+            AddBoxCol(PlaceProp(props.WeaponRack, westOut.transform, -118f, 10f, 45f, 1.05f, -0.02f), new Vector3(1.8f, 1.6f, 0.7f), new Vector3(0f, 0.8f, 0f));
+            AddBoxCol(PlaceProp(props.SupplyCrate, westOut.transform, -120f, 20f, 18f, 1.0f, -0.02f), new Vector3(1.1f, 1.1f, 1.1f), new Vector3(0f, 0.55f, 0f));
+
+            // D. East Flank Supply & Cavalry Staging Camp (overlooking eastern river ford, x = +120, z = -18)
+            var eastOut = new GameObject("EastFlankDepot");
+            eastOut.transform.SetParent(outer.transform, false);
+            AddBoxCol(PlaceProp(props.Watchtower, eastOut.transform, 118f, -18f, -78f, 1.15f, 0f, "EastDepotTower"), new Vector3(3.4f, 7f, 3.4f), new Vector3(0f, 3.2f, 0f));
+            var eastPav = PlaceProp(props.TentRound, eastOut.transform, 130f, -22f, -90f, 1.05f, 0f, "EastDepotTent");
+            AddCapsuleCol(eastPav, 3.0f, 4.2f, 2.0f);
+            ApplyHanTentMat(eastPav);
+            AddBoxCol(PlaceProp(props.TentRidge, eastOut.transform, 126f, -10f, -62f, 1.02f, 0f), new Vector3(4.3f, 2.8f, 5.5f), new Vector3(0f, 1.3f, 0f));
+            CreateWarBanner(eastOut.transform, mats, props.BannerClothMesh, 110f, -16f, true);
+            var eBz = PlaceProp(props.Brazier, eastOut.transform, 112f, -22f, 0f, 1.25f, 0f, "EastBeaconBrazier");
+            if (eBz != null)
+            {
+                AddCapsuleCol(eBz, 0.60f, 1.5f, 0.75f);
+                AddBrazierFire(eBz.transform, mats.FireAdditive, mats.SoftParticle);
+            }
+            foreach (Vector2 sp in new[] { new Vector2(118f, -24f), new Vector2(122f, -26f), new Vector2(124f, -15f) })
+            {
+                AddBoxCol(PlaceProp(props.SupplyCrate, eastOut.transform, sp.x, sp.y, (float)rng.NextDouble() * 360f, 1.0f, -0.02f), new Vector3(1.1f, 1.1f, 1.1f), new Vector3(0f, 0.55f, 0f));
+                AddCapsuleCol(PlaceProp(props.SupplyBarrel, eastOut.transform, sp.x + 1.2f, sp.y + 0.5f, 30f, 0.96f, -0.02f), 0.45f, 1.1f, 0.55f);
+                PlaceProp(props.GrainSack, eastOut.transform, sp.x - 0.9f, sp.y + 0.7f, 120f, 0.92f, -0.03f);
+            }
+
+            // E. Vast Rolling Valley Forests & Cliff Boulders across ±310m (keeping central road, river & camps clear)
+            var extTrees = new GameObject("ValleyForests");
+            extTrees.transform.SetParent(outer.transform, false);
+            for (int i = 0; i < 185; i++)
+            {
+                float x = ((float)rng.NextDouble() * 2f - 1f) * 320f;
+                float z = ((float)rng.NextDouble() * 2f - 1f) * 320f;
+                // Keep inner bridgehead (already populated), main camps, outposts, road & riverbed clear
+                if (Mathf.Abs(x) < 62f && Mathf.Abs(z) < 62f) continue;
+                if (BattleTerrainHeight.SampleRoadDistance(x, z) < 16f && Mathf.Abs(z) < 210f) continue;
+                if (Mathf.Abs(z - BattleTerrainHeight.SampleCreekCenterZ(x)) < 7.5f) continue;
+                if (new Vector2(x, z + 110f).magnitude < 54f || new Vector2(x, z - 114f).magnitude < 60f) continue;
+                if (new Vector2(x + 118f, z - 16f).magnitude < 28f || new Vector2(x - 120f, z + 18f).magnitude < 28f) continue;
+
+                GameObject pf = (i % 10 == 0) ? props.DeadTree : ((i % 2 == 0) ? props.PineA : props.PineB);
+                float sc = 1.05f + (float)rng.NextDouble() * 1.45f;
+                float ny = Mathf.Clamp(BattleTerrainHeight.SampleNormal(x, z).y, 0.35f, 1f);
+                float tanSlope = Mathf.Sqrt(1f - ny * ny) / ny;
+                var extTree = PlaceProp(pf, extTrees.transform, x, z, (float)rng.NextDouble() * 360f, sc, -(0.55f + tanSlope * 1.85f * sc));
+                AddCapsuleCol(extTree, 0.45f, 5.5f, 2.5f);
+            }
+
+            var extRocks = new GameObject("ValleyBoulders");
+            extRocks.transform.SetParent(outer.transform, false);
+            for (int i = 0; i < 110; i++)
+            {
+                float x = ((float)rng.NextDouble() * 2f - 1f) * 300f;
+                float z = ((float)rng.NextDouble() * 2f - 1f) * 300f;
+                if (Mathf.Abs(x) < 58f && Mathf.Abs(z) < 58f) continue;
+                if (BattleTerrainHeight.SampleRoadDistance(x, z) < 14f && Mathf.Abs(z) < 210f) continue;
+                if (new Vector2(x, z + 110f).magnitude < 50f || new Vector2(x, z - 114f).magnitude < 56f) continue;
+                float sc = 1.3f + (float)rng.NextDouble() * 3.0f;
+                var r = PlaceProp(i % 2 == 0 ? props.BoulderA : props.BoulderB, extRocks.transform, x, z, (float)rng.NextDouble() * 360f, sc, -0.42f * sc);
+                if (r != null)
+                {
+                    r.transform.localScale = Vector3.Scale(r.transform.localScale, new Vector3(1.15f, 0.76f, 0.96f));
+                    AddSphereCol(r, 0.85f);
+                }
+            }
+            for (int i = 0; i < 42; i++)
+            {
+                float side = (i % 2 == 0) ? -1f : 1f;
+                float x = side * (28f + (float)rng.NextDouble() * 220f);
+                float z = BattleTerrainHeight.SampleCreekCenterZ(x) + ((float)rng.NextDouble() * 2f - 1f) * 5.2f;
+                PlaceProp(i % 2 == 0 ? props.BoulderA : props.BoulderB, extRocks.transform, x, z, (float)rng.NextDouble() * 360f, 0.65f + (float)rng.NextDouble() * 1.35f, -0.18f, "OuterRiverBoulder");
+            }
         }
 
         private static void AddBattlefieldClutter(Transform parent, MaterialBank mats, PropBank props, System.Random rng)
@@ -2242,23 +2481,23 @@ namespace RiverMarch.Editor
                 sGo.GetComponent<ParticleSystemRenderer>().sharedMaterial = partMat;
             }
 
-            // 3. Wind-blown drifting autumn leaves sweeping across the valley bridge
+            // 3. Petalwake swirling pastel sakura & wildflower petals drifting across the sunlit valley
             var leafGo = new GameObject("FallingLeaves");
             leafGo.transform.SetParent(root, false);
-            leafGo.transform.position = new Vector3(-8f, 5.5f, 0f);
+            leafGo.transform.position = new Vector3(-6f, 5.8f, -2f);
             var lps = leafGo.AddComponent<ParticleSystem>();
             lps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var lm = lps.main;
-            lm.startLifetime = new ParticleSystem.MinMaxCurve(7f, 12f);
-            lm.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.5f);
-            lm.startSize = new ParticleSystem.MinMaxCurve(0.11f, 0.22f);
+            lm.startLifetime = new ParticleSystem.MinMaxCurve(6f, 11f);
+            lm.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 0.85f);
+            lm.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.28f);
             lm.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            lm.startColor = new ParticleSystem.MinMaxGradient(new Color(0.88f, 0.62f, 0.24f, 0.92f), new Color(0.68f, 0.34f, 0.14f, 0.88f));
-            lm.maxParticles = 64;
+            lm.startColor = new ParticleSystem.MinMaxGradient(new Color(1.0f, 0.78f, 0.86f, 0.96f), new Color(1.0f, 0.96f, 0.84f, 0.92f));
+            lm.maxParticles = 140;
             lm.prewarm = true;
-            var lem = lps.emission; lem.rateOverTime = 7f;
-            var lsh = lps.shape; lsh.shapeType = ParticleSystemShapeType.Box; lsh.scale = new Vector3(28f, 4f, 38f);
-            var lvel = lps.velocityOverLifetime; lvel.enabled = true; lvel.x = 1.95f; lvel.y = -0.58f; lvel.z = 0.25f;
+            var lem = lps.emission; lem.rateOverTime = 18f;
+            var lsh = lps.shape; lsh.shapeType = ParticleSystemShapeType.Box; lsh.scale = new Vector3(34f, 5f, 44f);
+            var lvel = lps.velocityOverLifetime; lvel.enabled = true; lvel.x = 2.15f; lvel.y = -0.48f; lvel.z = 0.35f;
             var lrot = lps.rotationOverLifetime; lrot.enabled = true; lrot.z = new ParticleSystem.MinMaxCurve(-2.5f, 2.5f);
             var lcol = lps.colorOverLifetime; lcol.enabled = true;
             var lg = new Gradient();
@@ -2278,7 +2517,7 @@ namespace RiverMarch.Editor
             return inst;
         }
 
-        private static void PoseActor(GameObject actor, string stateName, float normTime)
+        internal static void PoseActor(GameObject actor, string stateName, float normTime)
         {
             if (actor == null) return;
             var anim = actor.GetComponentInChildren<Animator>(true);
@@ -2307,6 +2546,7 @@ namespace RiverMarch.Editor
             }
             Debug.Log($"[ColdBootVerify] VolumeProfile validComponents={validComps}/{(profile != null ? profile.components.Count : 0)}");
             CaptureVerificationScreenshots();
+            RiverMarchCampaignSetup.CaptureCampaignScreenshots();
             // Also verify pixel brightness of verify_hud_preview.png isn't blown out white!
             if (File.Exists("verify_hud_preview.png"))
             {
@@ -2325,9 +2565,47 @@ namespace RiverMarch.Editor
             }
         }
 
+        internal static void TuneBattleLighting()
+        {
+            // Keep non-battle scenes on their original volume profile.
+            const string profilePath = "Assets/ThirdParty/Synty/Generated/ValleyLight.asset";
+            var volume = GameObject.Find("Global Volume").GetComponent<Volume>();
+            if (!File.Exists(profilePath) && !AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(volume.sharedProfile),profilePath))
+                throw new IOException("Cannot clone battle volume");
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            volume.sharedProfile = profile;
+            if (profile.TryGet(out ColorAdjustments color))
+            {
+                color.postExposure.Override(.24f);
+                color.contrast.Override(6f);
+                color.saturation.Override(16f);
+            }
+            if (profile.TryGet(out Bloom bloom))
+            {
+                bloom.threshold.Override(1.02f);
+                bloom.intensity.Override(.24f);
+            }
+            if (profile.TryGet(out Vignette vignette)) vignette.intensity.Override(.06f);
+            foreach (var component in profile.components) EditorUtility.SetDirty(component);
+            var sun = GameObject.Find("SunLight").GetComponent<Light>();
+            sun.shadowStrength = .52f;
+            sun.shadowNormalBias = .18f;
+            sun.color = new Color(1f, .96f, .86f);
+            RenderSettings.ambientSkyColor = new Color(.62f, .82f, 1.0f);
+            RenderSettings.ambientEquatorColor = new Color(.84f, .90f, .96f);
+            RenderSettings.ambientGroundColor = new Color(.58f, .64f, .52f);
+        }
+
+        public static void CaptureBattleArt()
+        {
+            if (!BattleArt.Load()) throw new InvalidOperationException("Missing local BattleArt catalog");
+            CaptureVerificationScreenshots();
+        }
+
         private static void CaptureVerificationScreenshots()
         {
             EditorSceneManager.OpenScene("Assets/Scenes/MobileBattleSlice.unity", OpenSceneMode.Single);
+            var art = BattleArt.Load();
             DynamicGI.UpdateEnvironment();
             UnityEngine.Object.FindAnyObjectByType<BattlefieldAtmosphere>()?.Apply();
             var probe = UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
@@ -2351,7 +2629,7 @@ namespace RiverMarch.Editor
             }
 
             Camera mainCam = Camera.main;
-            RenderCameraToPng(mainCam, grassFields, "verify_gameplay_view.png", 1280, 720, warmUp: true);
+            RenderCameraToPng(mainCam, grassFields, "verify_gameplay_view.png", 1920, 1080, warmUp: true);
 
             // Live Chinese Mobile HUD preview over the real 3D battlefield
             var hudGo = new GameObject("TempVerifyHUD");
@@ -2360,7 +2638,7 @@ namespace RiverMarch.Editor
             hud.SetHeroInfo("韩朔 · 北地游骑", 0.86f, 0.92f, 7);
             hud.SetArmyCounts(32, 40, ArmyOrder.Hold, 1);
             hud.SetQualityLabel("高·精画 60FPS");
-            hud.SetBossBar(true, "【敌将】李典", 0.78f);
+            hud.SetBossBar(true, "李典", 0.78f);
             hud.SetCombo(12);
             var previewDots = new List<Vector4>();
             for (int i = 0; i < 12; i++) previewDots.Add(new Vector4(-8f + i * 1.45f, -16f - (i % 2) * 2.2f, 0f, 0f));
@@ -2396,10 +2674,11 @@ namespace RiverMarch.Editor
             var cam = camGo.AddComponent<Camera>();
             cam.fieldOfView = 46f;
             cam.nearClipPlane = 0.15f;
-            cam.farClipPlane = 320f;
+            cam.farClipPlane = 950f;
             var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
             urpCam.renderPostProcessing = true;
-            urpCam.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+            urpCam.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            urpCam.antialiasingQuality = AntialiasingQuality.High;
 
             cam.transform.position = new Vector3(-12.5f, BattleTerrainHeight.SampleGroundHeight(-12.5f, -13.5f) + 5.8f, -13.5f);
             cam.transform.LookAt(new Vector3(1.5f, 1.4f, 4.0f));
@@ -2421,6 +2700,12 @@ namespace RiverMarch.Editor
             GameObject allyPf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Soldiers/AllySoldier.prefab");
             GameObject enemyPf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Soldiers/EnemySoldier.prefab");
             GameObject archerPf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Soldiers/EnemyArcher.prefab");
+            if (art)
+            {
+                allyPf = art.ally;
+                enemyPf = art.enemy;
+                archerPf = art.archer;
+            }
             if (allyPf != null && enemyPf != null && archerPf != null)
             {
                 void SpawnShow(GameObject pf, float x, int faceIdx, bool isSpear, bool isElite, string pose, float tNorm)
@@ -2476,7 +2761,7 @@ namespace RiverMarch.Editor
                 float[] xs = { -1.55f, 0.0f, 1.55f };
                 for (int i = 0; i < gNames.Length; i++)
                 {
-                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Generals/{gNames[i]}.prefab");
+                    var pf = art ? art.generals[i] : AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Prefabs/Generals/{gNames[i]}.prefab");
                     if (pf == null) continue;
                     var inst = SpawnPreview(pf, genRoot.transform, new Vector3(xs[i], 0f, -2.0f), yaw, $"ShowGen_{gNames[i]}");
                     if (i == 2)
@@ -2504,10 +2789,25 @@ namespace RiverMarch.Editor
             BuildGeneralLineup(162f, new[] { "right", "guard_up", "bow_draw" }, new[] { 0.42f, 0.45f, 0.50f });
             RenderCameraToPng(cam, grassFields, "verify_generals_action.png", 1280, 720, warmUp: false);
 
+            // Ultra-tight sunlit bust close-up of all 3 generals' independent HD Head slots & crisp facial features!
+            BuildGeneralLineup(180f, new[] { "idle", "idle", "idle" }, new[] { 0.25f, 0.30f, 0.35f });
+            float[] bustXs = { -1.24f, 0.0f, 1.08f };
+            float[] bustYaws = { 158f, 162f, 184f };
+            for (int i = 0; i < genRoot.transform.childCount && i < bustXs.Length; i++)
+            {
+                Transform ch = genRoot.transform.GetChild(i);
+                ch.position = new Vector3(bustXs[i], gDeckY, -2.0f);
+                ch.rotation = Quaternion.Euler(0f, bustYaws[i], 0f);
+            }
+            cam.fieldOfView = 28f;
+            cam.transform.position = new Vector3(-0.02f, gDeckY + 1.54f, -4.95f);
+            cam.transform.LookAt(new Vector3(-0.02f, gDeckY + 1.48f, -2.0f));
+            RenderCameraToPng(cam, grassFields, "verify_generals_heads_closeup.png", 1280, 720, warmUp: false);
+
             // Tight close-up of Lu Qingheng (front idle + mid-slash verifying ZERO skirt/hand gluing & drawn blade!)
             for (int i = genRoot.transform.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.DestroyImmediate(genRoot.transform.GetChild(i).gameObject);
-            var luPf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Generals/LuQingheng.prefab");
+            var luPf = art ? art.generals[2] : AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Generals/LuQingheng.prefab");
             if (luPf != null)
             {
                 var luA = SpawnPreview(luPf, genRoot.transform, new Vector3(-0.78f, 0f, -2.0f), 168f, "Lu_Idle");

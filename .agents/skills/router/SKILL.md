@@ -10,6 +10,8 @@ description: 三国行纪手机版跨模块开发或任务归属不清时选择�
 
 | 问题 | 技能 |
 | --- | --- |
+| 跨系统策划、验收、专业角色选择、性能对比 | studio-workflow |
+| Blender 三维资产建模、参数变体、骨架复用、三视图和导出检查 | blender-production |
 | 士兵行为、复杂决策、地形寻路 | game-ai、ai-behavior-trees-utility-ai、unity-navmesh |
 | 脚本、配置资产、物理碰撞 | unity-csharp-scripting、unity-scriptableobjects、unity-physics |
 | 操作缓冲、Unity 输入接入、HUD | input-systems、unity-input-system、game-ui-ux |

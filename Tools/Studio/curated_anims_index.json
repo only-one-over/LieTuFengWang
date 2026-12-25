@@ -1,0 +1,2457 @@
+{
+  "total_fbx_scanned": 5484,
+  "counts": {
+    "archery": 61,
+    "sword_shield": 263,
+    "spear_polearm": 4,
+    "riding_mounted": 0,
+    "knockback_death": 77,
+    "block_parry": 22,
+    "locomotion_idle": 59
+  },
+  "categories": {
+    "archery": [
+      {
+        "name": "elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/02/elbow_punch.fbx",
+        "bytes": 345504
+      },
+      {
+        "name": "illegal_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/05/illegal_elbow_punch.fbx",
+        "bytes": 370128
+      },
+      {
+        "name": "wheelbarrow_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/09/wheelbarrow_idle.fbx",
+        "bytes": 321488
+      },
+      {
+        "name": "wheelbarrow_walk_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/09/wheelbarrow_walk_turn.fbx",
+        "bytes": 321888
+      },
+      {
+        "name": "searching_pockets",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/searching_pockets.fbx",
+        "bytes": 660192
+      },
+      {
+        "name": "standing_draw_arrow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/standing_draw_arrow.fbx",
+        "bytes": 302544
+      },
+      {
+        "name": "illegal_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/12/illegal_elbow_punch.fbx",
+        "bytes": 370128
+      },
+      {
+        "name": "searching_files_high",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/12/searching_files_high.fbx",
+        "bytes": 1044048
+      },
+      {
+        "name": "wheelbarrow_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/18/wheelbarrow_walk.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "punch_to_elbow_combo",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/23/punch_to_elbow_combo.fbx",
+        "bytes": 660192
+      },
+      {
+        "name": "shooting_arrow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/23/shooting_arrow.fbx",
+        "bytes": 595520
+      },
+      {
+        "name": "illegal_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/29/illegal_elbow_punch.fbx",
+        "bytes": 389280
+      },
+      {
+        "name": "wheelbarrow_dump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/30/wheelbarrow_dump.fbx",
+        "bytes": 766080
+      },
+      {
+        "name": "standing_aim_overdraw",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/31/standing_aim_overdraw.fbx",
+        "bytes": 512400
+      },
+      {
+        "name": "standing_disarm_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/31/standing_disarm_bow.fbx",
+        "bytes": 329152
+      },
+      {
+        "name": "quick_informal_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/32/quick_informal_bow.fbx",
+        "bytes": 516144
+      },
+      {
+        "name": "wheelbarrow_walk_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/40/wheelbarrow_walk_turn.fbx",
+        "bytes": 321888
+      },
+      {
+        "name": "standing_aim_recoil",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/41/standing_aim_recoil.fbx",
+        "bytes": 270512
+      },
+      {
+        "name": "quick_formal_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/42/quick_formal_bow.fbx",
+        "bytes": 513184
+      },
+      {
+        "name": "elbow_uppercut_combo",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/46/elbow_uppercut_combo.fbx",
+        "bytes": 442368
+      },
+      {
+        "name": "jab_to_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/46/jab_to_elbow_punch.fbx",
+        "bytes": 577200
+      },
+      {
+        "name": "elbow_punching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/49/elbow_punching.fbx",
+        "bytes": 340032
+      },
+      {
+        "name": "wheelbarrow_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/49/wheelbarrow_walk.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "standing_equip_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/50/standing_equip_bow.fbx",
+        "bytes": 306256
+      },
+      {
+        "name": "standing_disarm_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Lite_Longbow_Pack/standing_disarm_bow.fbx",
+        "bytes": 329152
+      },
+      {
+        "name": "standing_draw_arrow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Lite_Longbow_Pack/standing_draw_arrow.fbx",
+        "bytes": 302544
+      },
+      {
+        "name": "standing_equip_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Lite_Longbow_Pack/standing_equip_bow.fbx",
+        "bytes": 306256
+      },
+      {
+        "name": "standing_aim_overdraw",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Longbow_Aiming_Pack/standing_aim_overdraw.fbx",
+        "bytes": 512400
+      },
+      {
+        "name": "standing_aim_recoil",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Longbow_Aiming_Pack/standing_aim_recoil.fbx",
+        "bytes": 270512
+      },
+      {
+        "name": "standing_draw_arrow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Longbow_Aiming_Pack/standing_draw_arrow.fbx",
+        "bytes": 302544
+      },
+      {
+        "name": "standing_aim_overdraw",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Longbow_Pack/standing_aim_overdraw.fbx",
+        "bytes": 512400
+      },
+      {
+        "name": "standing_aim_recoil",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Longbow_Pack/standing_aim_recoil.fbx",
+        "bytes": 270512
+      },
+      {
+        "name": "standing_disarm_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Longbow_Pack/standing_disarm_bow.fbx",
+        "bytes": 329152
+      },
+      {
+        "name": "standing_draw_arrow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Longbow_Pack/standing_draw_arrow.fbx",
+        "bytes": 302544
+      },
+      {
+        "name": "standing_equip_bow",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Longbow_Pack/standing_equip_bow.fbx",
+        "bytes": 306256
+      },
+      {
+        "name": "standing_disarm_bow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/standing_disarm_bow.fbx",
+        "bytes": 329152
+      },
+      {
+        "name": "standing_draw_arrow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/standing_draw_arrow.fbx",
+        "bytes": 304016
+      },
+      {
+        "name": "standing_equip_bow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/standing_equip_bow.fbx",
+        "bytes": 306256
+      },
+      {
+        "name": "wheelbarrow_dump",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_dump.fbx",
+        "bytes": 766080
+      },
+      {
+        "name": "wheelbarrow_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_idle.fbx",
+        "bytes": 324064
+      },
+      {
+        "name": "wheelbarrow_walk(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_walk(1).fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "wheelbarrow_walk",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_walk.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "wheelbarrow_walk_turn(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_walk_turn(1).fbx",
+        "bytes": 323312
+      },
+      {
+        "name": "wheelbarrow_walk_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/wheelbarrow_walk_turn.fbx",
+        "bytes": 321888
+      },
+      {
+        "name": "punch_to_elbow_combo",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/punch_to_elbow_combo.fbx",
+        "bytes": 660160
+      },
+      {
+        "name": "quick_formal_bow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/quick_formal_bow.fbx",
+        "bytes": 512816
+      },
+      {
+        "name": "quick_informal_bow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/quick_informal_bow.fbx",
+        "bytes": 516144
+      },
+      {
+        "name": "searching_files_high",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/searching_files_high.fbx",
+        "bytes": 1041808
+      },
+      {
+        "name": "searching_pockets",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/searching_pockets.fbx",
+        "bytes": 658464
+      },
+      {
+        "name": "shooting_arrow",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/shooting_arrow.fbx",
+        "bytes": 593808
+      },
+      {
+        "name": "standing_aim_overdraw",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/standing_aim_overdraw.fbx",
+        "bytes": 512400
+      },
+      {
+        "name": "standing_aim_recoil",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/standing_aim_recoil.fbx",
+        "bytes": 270512
+      },
+      {
+        "name": "illegal_elbow_punch(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/illegal_elbow_punch(1).fbx",
+        "bytes": 389280
+      },
+      {
+        "name": "illegal_elbow_punch(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/illegal_elbow_punch(2).fbx",
+        "bytes": 370512
+      },
+      {
+        "name": "illegal_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/illegal_elbow_punch.fbx",
+        "bytes": 370512
+      },
+      {
+        "name": "jab_to_elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/jab_to_elbow_punch.fbx",
+        "bytes": 576256
+      },
+      {
+        "name": "elbow_punch",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/elbow_punch.fbx",
+        "bytes": 345504
+      },
+      {
+        "name": "elbow_punching",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/elbow_punching.fbx",
+        "bytes": 340816
+      },
+      {
+        "name": "elbow_uppercut_combo",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/elbow_uppercut_combo.fbx",
+        "bytes": 442336
+      },
+      {
+        "name": "Erika_Archer",
+        "path": "RawCC0/1-全套动作库带预览/mixmao角色/mixamo角色/Erika_Archer.fbx",
+        "bytes": 15754720
+      },
+      {
+        "name": "Erika_Archer_with_bow_arrow",
+        "path": "RawCC0/1-全套动作库带预览/mixmao角色/mixamo角色/Erika_Archer_with_bow_arrow.fbx",
+        "bytes": 21144192
+      }
+    ],
+    "sword_shield": [
+      {
+        "name": "great_sword_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/great_sword_strafe.fbx",
+        "bytes": 293520
+      },
+      {
+        "name": "sword_and_shield_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_attack.fbx",
+        "bytes": 432544
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_block_idle.fbx",
+        "bytes": 354432
+      },
+      {
+        "name": "sword_and_shield_casting",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_casting.fbx",
+        "bytes": 446736
+      },
+      {
+        "name": "sword_and_shield_crouch_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_crouch_idle.fbx",
+        "bytes": 395072
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_idle.fbx",
+        "bytes": 686048
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_impact.fbx",
+        "bytes": 287680
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_slash.fbx",
+        "bytes": 328320
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_strafe.fbx",
+        "bytes": 309936
+      },
+      {
+        "name": "sword_and_shield_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_turn.fbx",
+        "bytes": 279840
+      },
+      {
+        "name": "sword_and_shield_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_walk.fbx",
+        "bytes": 325584
+      },
+      {
+        "name": "draw_a_great_sword_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/draw_a_great_sword_2.fbx",
+        "bytes": 294816
+      },
+      {
+        "name": "great_sword_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_idle.fbx",
+        "bytes": 555664
+      },
+      {
+        "name": "great_sword_idle_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_idle_1.fbx",
+        "bytes": 771936
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_impact.fbx",
+        "bytes": 301728
+      },
+      {
+        "name": "great_sword_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_slash.fbx",
+        "bytes": 514320
+      },
+      {
+        "name": "great_sword_slash_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_slash_1.fbx",
+        "bytes": 323392
+      },
+      {
+        "name": "great_sword_slide_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_slide_attack.fbx",
+        "bytes": 447456
+      },
+      {
+        "name": "great_sword_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_strafe.fbx",
+        "bytes": 249744
+      },
+      {
+        "name": "sheath_a_great_sword_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/sheath_a_great_sword_1.fbx",
+        "bytes": 287424
+      },
+      {
+        "name": "thrust_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/thrust_slash.fbx",
+        "bytes": 498064
+      },
+      {
+        "name": "great_sword_blocking",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_blocking.fbx",
+        "bytes": 280480
+      },
+      {
+        "name": "great_sword_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_crouching.fbx",
+        "bytes": 349744
+      },
+      {
+        "name": "great_sword_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_idle.fbx",
+        "bytes": 367392
+      },
+      {
+        "name": "great_sword_idle_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_idle_1.fbx",
+        "bytes": 546880
+      },
+      {
+        "name": "great_sword_idle_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_idle_2.fbx",
+        "bytes": 565280
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_impact.fbx",
+        "bytes": 273424
+      },
+      {
+        "name": "great_sword_jump_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_jump_attack.fbx",
+        "bytes": 451264
+      },
+      {
+        "name": "great_sword_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_slash.fbx",
+        "bytes": 312672
+      },
+      {
+        "name": "great_sword_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_turn.fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "great_sword_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_walk.fbx",
+        "bytes": 309936
+      },
+      {
+        "name": "sheath_a_great_sword_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sheath_a_great_sword_2.fbx",
+        "bytes": 332976
+      },
+      {
+        "name": "sword_and_shield_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_block.fbx",
+        "bytes": 251248
+      },
+      {
+        "name": "sword_and_shield_block_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_block_1.fbx",
+        "bytes": 258672
+      },
+      {
+        "name": "sword_and_shield_casting",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_casting.fbx",
+        "bytes": 303312
+      },
+      {
+        "name": "sword_and_shield_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_crouching.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sword_and_shield_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_crouching_1.fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "sword_and_shield_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_death.fbx",
+        "bytes": 523344
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_idle.fbx",
+        "bytes": 680448
+      },
+      {
+        "name": "sword_and_shield_run",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_run.fbx",
+        "bytes": 247008
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/sword_and_shield_strafe.fbx",
+        "bytes": 296256
+      },
+      {
+        "name": "stabbing",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/19/stabbing.fbx",
+        "bytes": 419376
+      },
+      {
+        "name": "stabbing",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/21/stabbing.fbx",
+        "bytes": 378336
+      },
+      {
+        "name": "double_dagger_stab",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/22/double_dagger_stab.fbx",
+        "bytes": 454944
+      },
+      {
+        "name": "great_sword_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_attack.fbx",
+        "bytes": 301728
+      },
+      {
+        "name": "great_sword_blocking",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_blocking.fbx",
+        "bytes": 366848
+      },
+      {
+        "name": "great_sword_blocking_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_blocking_1.fbx",
+        "bytes": 350640
+      },
+      {
+        "name": "great_sword_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_crouching.fbx",
+        "bytes": 272016
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_impact.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "great_sword_jump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_jump.fbx",
+        "bytes": 277104
+      },
+      {
+        "name": "great_sword_kick",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_kick.fbx",
+        "bytes": 352992
+      },
+      {
+        "name": "great_sword_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_turn.fbx",
+        "bytes": 263424
+      },
+      {
+        "name": "great_sword_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_walk.fbx",
+        "bytes": 315408
+      },
+      {
+        "name": "sword_and_shield_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_180_turn.fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "sword_and_shield_crouch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_crouch.fbx",
+        "bytes": 249744
+      },
+      {
+        "name": "sword_and_shield_crouch_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_crouch_block.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 366848
+      },
+      {
+        "name": "sword_and_shield_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_death.fbx",
+        "bytes": 392016
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_idle.fbx",
+        "bytes": 496272
+      },
+      {
+        "name": "sword_and_shield_jump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_jump.fbx",
+        "bytes": 299280
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_slash.fbx",
+        "bytes": 447632
+      },
+      {
+        "name": "great_sword_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_180_turn.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "great_sword_180_turn_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_180_turn_1.fbx",
+        "bytes": 249744
+      },
+      {
+        "name": "great_sword_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_crouching.fbx",
+        "bytes": 268752
+      },
+      {
+        "name": "great_sword_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_crouching_1.fbx",
+        "bytes": 318144
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_impact.fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "great_sword_jump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_jump.fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "great_sword_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_slash.fbx",
+        "bytes": 350976
+      },
+      {
+        "name": "sword_and_shield_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_180_turn.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "sword_and_shield_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_attack.fbx",
+        "bytes": 375552
+      },
+      {
+        "name": "sword_and_shield_crouch_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_crouch_block.fbx",
+        "bytes": 370080
+      },
+      {
+        "name": "sword_and_shield_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_crouching.fbx",
+        "bytes": 269968
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_idle.fbx",
+        "bytes": 479568
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_impact.fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "sword_and_shield_jump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_jump.fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "sword_and_shield_power_up",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_power_up.fbx",
+        "bytes": 397488
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_slash.fbx",
+        "bytes": 340032
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_strafe.fbx",
+        "bytes": 259920
+      },
+      {
+        "name": "great_sword_kick",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/35/great_sword_kick.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "great_sword_power_up",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/35/great_sword_power_up.fbx",
+        "bytes": 505632
+      },
+      {
+        "name": "stable_sword_outward_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/35/stable_sword_outward_slash.fbx",
+        "bytes": 367920
+      },
+      {
+        "name": "upward_thrust",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/36/upward_thrust.fbx",
+        "bytes": 417424
+      },
+      {
+        "name": "stabbing",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/37/stabbing.fbx",
+        "bytes": 397488
+      },
+      {
+        "name": "slash_advance",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/38/slash_advance.fbx",
+        "bytes": 408432
+      },
+      {
+        "name": "Standing_Torch_Melee_Attack_Stab",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/40/Standing_Torch_Melee_Attack_Stab.fbx",
+        "bytes": 481792
+      },
+      {
+        "name": "draw_a_great_sword_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/draw_a_great_sword_1.fbx",
+        "bytes": 350640
+      },
+      {
+        "name": "great_sword_casting",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_casting.fbx",
+        "bytes": 534912
+      },
+      {
+        "name": "great_sword_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_crouching.fbx",
+        "bytes": 320832
+      },
+      {
+        "name": "great_sword_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_crouching_1.fbx",
+        "bytes": 352912
+      },
+      {
+        "name": "great_sword_high_spin_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_high_spin_attack.fbx",
+        "bytes": 416928
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_impact.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "great_sword_run",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_run.fbx",
+        "bytes": 263424
+      },
+      {
+        "name": "great_sword_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_slash.fbx",
+        "bytes": 359648
+      },
+      {
+        "name": "great_sword_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_strafe.fbx",
+        "bytes": 298992
+      },
+      {
+        "name": "great_sword_strafe_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_strafe_1.fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "sword_and_shield_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_attack.fbx",
+        "bytes": 330992
+      },
+      {
+        "name": "sword_and_shield_attack_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_attack_1.fbx",
+        "bytes": 288224
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_impact.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "sword_and_shield_kick",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_kick.fbx",
+        "bytes": 321168
+      },
+      {
+        "name": "sword_and_shield_run",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_run.fbx",
+        "bytes": 260688
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_slash.fbx",
+        "bytes": 550480
+      },
+      {
+        "name": "sword_and_shield_slash_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_slash_1.fbx",
+        "bytes": 317136
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_strafe.fbx",
+        "bytes": 273072
+      },
+      {
+        "name": "sword_and_shield_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_turn.fbx",
+        "bytes": 279840
+      },
+      {
+        "name": "sword_and_shield_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_walk.fbx",
+        "bytes": 308560
+      },
+      {
+        "name": "bayonet_stab",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/45/bayonet_stab.fbx",
+        "bytes": 556032
+      },
+      {
+        "name": "great_sword_run",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/45/great_sword_run.fbx",
+        "bytes": 252480
+      },
+      {
+        "name": "stable_sword_inward_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/46/stable_sword_inward_slash.fbx",
+        "bytes": 383808
+      },
+      {
+        "name": "sword_and_shield_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_180_turn.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "sword_and_shield_180_turn_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_180_turn_1.fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "sword_and_shield_attack",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_attack.fbx",
+        "bytes": 432544
+      },
+      {
+        "name": "sword_and_shield_attack_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_attack_1.fbx",
+        "bytes": 330992
+      },
+      {
+        "name": "sword_and_shield_attack_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_attack_2.fbx",
+        "bytes": 375552
+      },
+      {
+        "name": "sword_and_shield_attack_3",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_attack_3.fbx",
+        "bytes": 288224
+      },
+      {
+        "name": "sword_and_shield_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_block.fbx",
+        "bytes": 251248
+      },
+      {
+        "name": "sword_and_shield_block_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_block_1.fbx",
+        "bytes": 258672
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_block_idle.fbx",
+        "bytes": 354432
+      },
+      {
+        "name": "sword_and_shield_casting",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_casting.fbx",
+        "bytes": 446736
+      },
+      {
+        "name": "sword_and_shield_casting_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_casting_1.fbx",
+        "bytes": 303312
+      },
+      {
+        "name": "sword_and_shield_crouch",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch.fbx",
+        "bytes": 249744
+      },
+      {
+        "name": "sword_and_shield_crouch_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch_block.fbx",
+        "bytes": 370080
+      },
+      {
+        "name": "sword_and_shield_crouch_block_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch_block_1.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 366848
+      },
+      {
+        "name": "sword_and_shield_crouch_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch_idle.fbx",
+        "bytes": 395072
+      },
+      {
+        "name": "sword_and_shield_crouching",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouching.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sword_and_shield_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouching_1.fbx",
+        "bytes": 269968
+      },
+      {
+        "name": "sword_and_shield_crouching_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouching_2.fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "sword_and_shield_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_death.fbx",
+        "bytes": 392016
+      },
+      {
+        "name": "sword_and_shield_death_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_death_1.fbx",
+        "bytes": 523344
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_idle.fbx",
+        "bytes": 496272
+      },
+      {
+        "name": "sword_and_shield_idle_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_idle_1.fbx",
+        "bytes": 680448
+      },
+      {
+        "name": "sword_and_shield_idle_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_idle_2.fbx",
+        "bytes": 686048
+      },
+      {
+        "name": "sword_and_shield_idle_3",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_idle_3.fbx",
+        "bytes": 479568
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact.fbx",
+        "bytes": 287680
+      },
+      {
+        "name": "sword_and_shield_impact_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact_1.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "sword_and_shield_impact_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact_2.fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "sword_and_shield_jump",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_jump.fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "sword_and_shield_jump_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_jump_1.fbx",
+        "bytes": 299280
+      },
+      {
+        "name": "sword_and_shield_kick",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_kick.fbx",
+        "bytes": 321168
+      },
+      {
+        "name": "sword_and_shield_power_up",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_power_up.fbx",
+        "bytes": 397488
+      },
+      {
+        "name": "sword_and_shield_run",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_run.fbx",
+        "bytes": 260688
+      },
+      {
+        "name": "sword_and_shield_run_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_run_1.fbx",
+        "bytes": 247008
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_slash.fbx",
+        "bytes": 328320
+      },
+      {
+        "name": "sword_and_shield_slash_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_slash_1.fbx",
+        "bytes": 550480
+      },
+      {
+        "name": "sword_and_shield_slash_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_slash_2.fbx",
+        "bytes": 340032
+      },
+      {
+        "name": "sword_and_shield_slash_3",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_slash_3.fbx",
+        "bytes": 447632
+      },
+      {
+        "name": "sword_and_shield_slash_4",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_slash_4.fbx",
+        "bytes": 317136
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_strafe.fbx",
+        "bytes": 296256
+      },
+      {
+        "name": "sword_and_shield_strafe_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_strafe_1.fbx",
+        "bytes": 309936
+      },
+      {
+        "name": "sword_and_shield_strafe_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_strafe_2.fbx",
+        "bytes": 273072
+      },
+      {
+        "name": "sword_and_shield_strafe_3",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_strafe_3.fbx",
+        "bytes": 259920
+      },
+      {
+        "name": "sword_and_shield_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_turn.fbx",
+        "bytes": 279840
+      },
+      {
+        "name": "sword_and_shield_turn_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_turn_1.fbx",
+        "bytes": 279840
+      },
+      {
+        "name": "sword_and_shield_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_walk.fbx",
+        "bytes": 325584
+      },
+      {
+        "name": "sword_and_shield_walk_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_walk_1.fbx",
+        "bytes": 308560
+      },
+      {
+        "name": "Standing_Torch_Melee_Attack_Stab",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/Standing_Torch_Melee_Attack_Stab.fbx",
+        "bytes": 481792
+      },
+      {
+        "name": "sword_and_shield_180_turn(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_180_turn(1).fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "sword_and_shield_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_180_turn.fbx",
+        "bytes": 273312
+      },
+      {
+        "name": "sword_and_shield_attack(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_attack(1).fbx",
+        "bytes": 375552
+      },
+      {
+        "name": "sword_and_shield_attack(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_attack(2).fbx",
+        "bytes": 334656
+      },
+      {
+        "name": "sword_and_shield_attack",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_attack.fbx",
+        "bytes": 432608
+      },
+      {
+        "name": "sword_and_shield_attack_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_attack_1.fbx",
+        "bytes": 289152
+      },
+      {
+        "name": "sword_and_shield_block",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_block.fbx",
+        "bytes": 251248
+      },
+      {
+        "name": "sword_and_shield_block_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_block_1.fbx",
+        "bytes": 258672
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_block_idle.fbx",
+        "bytes": 355504
+      },
+      {
+        "name": "sword_and_shield_casting(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_casting(1).fbx",
+        "bytes": 303312
+      },
+      {
+        "name": "sword_and_shield_casting",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_casting.fbx",
+        "bytes": 446112
+      },
+      {
+        "name": "sword_and_shield_crouch",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch.fbx",
+        "bytes": 251712
+      },
+      {
+        "name": "sword_and_shield_crouch_block(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch_block(1).fbx",
+        "bytes": 370080
+      },
+      {
+        "name": "sword_and_shield_crouch_block",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch_block.fbx",
+        "bytes": 270608
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 367808
+      },
+      {
+        "name": "sword_and_shield_crouch_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch_idle.fbx",
+        "bytes": 395024
+      },
+      {
+        "name": "sword_and_shield_crouching(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouching(1).fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sword_and_shield_crouching",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouching.fbx",
+        "bytes": 269968
+      },
+      {
+        "name": "sword_and_shield_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouching_1.fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "sword_and_shield_death(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_death(1).fbx",
+        "bytes": 523344
+      },
+      {
+        "name": "sword_and_shield_death",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_death.fbx",
+        "bytes": 392112
+      },
+      {
+        "name": "sword_and_shield_idle(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_idle(1).fbx",
+        "bytes": 688416
+      },
+      {
+        "name": "sword_and_shield_idle(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_idle(2).fbx",
+        "bytes": 479568
+      },
+      {
+        "name": "sword_and_shield_idle(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_idle(3).fbx",
+        "bytes": 680448
+      },
+      {
+        "name": "sword_and_shield_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_idle.fbx",
+        "bytes": 494896
+      },
+      {
+        "name": "sword_and_shield_impact(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact(1).fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "sword_and_shield_impact(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact(2).fbx",
+        "bytes": 284112
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact.fbx",
+        "bytes": 289440
+      },
+      {
+        "name": "sword_and_shield_jump(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_jump(1).fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "sword_and_shield_jump",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_jump.fbx",
+        "bytes": 300816
+      },
+      {
+        "name": "sword_and_shield_kick",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_kick.fbx",
+        "bytes": 322448
+      },
+      {
+        "name": "sword_and_shield_power_up",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_power_up.fbx",
+        "bytes": 397488
+      },
+      {
+        "name": "sword_and_shield_run(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_run(1).fbx",
+        "bytes": 247008
+      },
+      {
+        "name": "sword_and_shield_run",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_run.fbx",
+        "bytes": 262512
+      },
+      {
+        "name": "sword_and_shield_slash(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_slash(1).fbx",
+        "bytes": 330976
+      },
+      {
+        "name": "sword_and_shield_slash(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_slash(2).fbx",
+        "bytes": 340032
+      },
+      {
+        "name": "sword_and_shield_slash(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_slash(3).fbx",
+        "bytes": 549712
+      },
+      {
+        "name": "sword_and_shield_slash",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_slash.fbx",
+        "bytes": 450208
+      },
+      {
+        "name": "sword_and_shield_slash_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_slash_1.fbx",
+        "bytes": 319024
+      },
+      {
+        "name": "sword_and_shield_strafe(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_strafe(1).fbx",
+        "bytes": 259920
+      },
+      {
+        "name": "sword_and_shield_strafe(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_strafe(2).fbx",
+        "bytes": 274928
+      },
+      {
+        "name": "sword_and_shield_strafe(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_strafe(3).fbx",
+        "bytes": 296256
+      },
+      {
+        "name": "sword_and_shield_strafe",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_strafe.fbx",
+        "bytes": 311104
+      },
+      {
+        "name": "sword_and_shield_turn(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_turn(1).fbx",
+        "bytes": 281408
+      },
+      {
+        "name": "sword_and_shield_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_turn.fbx",
+        "bytes": 281408
+      },
+      {
+        "name": "sword_and_shield_walk(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_walk(1).fbx",
+        "bytes": 309776
+      },
+      {
+        "name": "sword_and_shield_walk",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_walk.fbx",
+        "bytes": 326992
+      },
+      {
+        "name": "thrust_slash",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/thrust_slash.fbx",
+        "bytes": 499376
+      },
+      {
+        "name": "upward_thrust",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/upward_thrust.fbx",
+        "bytes": 417424
+      },
+      {
+        "name": "sheath_a_great_sword_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sheath_a_great_sword_1.fbx",
+        "bytes": 288976
+      },
+      {
+        "name": "sheath_a_great_sword_2",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sheath_a_great_sword_2.fbx",
+        "bytes": 332976
+      },
+      {
+        "name": "slash_advance",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/slash_advance.fbx",
+        "bytes": 408432
+      },
+      {
+        "name": "stabbing(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/stabbing(1).fbx",
+        "bytes": 378608
+      },
+      {
+        "name": "stabbing(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/stabbing(2).fbx",
+        "bytes": 397488
+      },
+      {
+        "name": "stabbing",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/stabbing.fbx",
+        "bytes": 419376
+      },
+      {
+        "name": "stable_sword_inward_slash",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/stable_sword_inward_slash.fbx",
+        "bytes": 384016
+      },
+      {
+        "name": "stable_sword_outward_slash",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/stable_sword_outward_slash.fbx",
+        "bytes": 367920
+      },
+      {
+        "name": "great_sword_180_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_180_turn.fbx",
+        "bytes": 268896
+      },
+      {
+        "name": "great_sword_180_turn_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_180_turn_1.fbx",
+        "bytes": 249744
+      },
+      {
+        "name": "great_sword_attack",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_attack.fbx",
+        "bytes": 303008
+      },
+      {
+        "name": "great_sword_blocking(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_blocking(1).fbx",
+        "bytes": 280480
+      },
+      {
+        "name": "great_sword_blocking",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_blocking.fbx",
+        "bytes": 367920
+      },
+      {
+        "name": "great_sword_blocking_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_blocking_1.fbx",
+        "bytes": 351472
+      },
+      {
+        "name": "great_sword_casting",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_casting.fbx",
+        "bytes": 538096
+      },
+      {
+        "name": "great_sword_crouching(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching(1).fbx",
+        "bytes": 268752
+      },
+      {
+        "name": "great_sword_crouching(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching(2).fbx",
+        "bytes": 321728
+      },
+      {
+        "name": "great_sword_crouching(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching(3).fbx",
+        "bytes": 349744
+      },
+      {
+        "name": "great_sword_crouching",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching.fbx",
+        "bytes": 273856
+      },
+      {
+        "name": "great_sword_crouching_1(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching_1(1).fbx",
+        "bytes": 355312
+      },
+      {
+        "name": "great_sword_crouching_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_crouching_1.fbx",
+        "bytes": 318144
+      },
+      {
+        "name": "great_sword_high_spin_attack",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_high_spin_attack.fbx",
+        "bytes": 423504
+      },
+      {
+        "name": "great_sword_idle(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_idle(1).fbx",
+        "bytes": 367392
+      },
+      {
+        "name": "great_sword_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_idle.fbx",
+        "bytes": 554288
+      },
+      {
+        "name": "great_sword_idle_1(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_idle_1(1).fbx",
+        "bytes": 546880
+      },
+      {
+        "name": "great_sword_idle_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_idle_1.fbx",
+        "bytes": 768128
+      },
+      {
+        "name": "great_sword_idle_2",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_idle_2.fbx",
+        "bytes": 565280
+      },
+      {
+        "name": "great_sword_impact(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(1).fbx",
+        "bytes": 303008
+      },
+      {
+        "name": "great_sword_impact(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(2).fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "great_sword_impact(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(3).fbx",
+        "bytes": 327568
+      },
+      {
+        "name": "great_sword_impact(4)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(4).fbx",
+        "bytes": 273424
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact.fbx",
+        "bytes": 284112
+      },
+      {
+        "name": "great_sword_jump(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_jump(1).fbx",
+        "bytes": 255216
+      },
+      {
+        "name": "great_sword_jump",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_jump.fbx",
+        "bytes": 278704
+      },
+      {
+        "name": "great_sword_jump_attack",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_jump_attack.fbx",
+        "bytes": 451264
+      },
+      {
+        "name": "great_sword_kick(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_kick(1).fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "great_sword_kick",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_kick.fbx",
+        "bytes": 353696
+      },
+      {
+        "name": "great_sword_power_up",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_power_up.fbx",
+        "bytes": 505632
+      },
+      {
+        "name": "great_sword_run(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_run(1).fbx",
+        "bytes": 254416
+      },
+      {
+        "name": "great_sword_run",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_run.fbx",
+        "bytes": 265216
+      },
+      {
+        "name": "great_sword_slash(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slash(1).fbx",
+        "bytes": 350976
+      },
+      {
+        "name": "great_sword_slash(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slash(2).fbx",
+        "bytes": 364992
+      },
+      {
+        "name": "great_sword_slash(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slash(3).fbx",
+        "bytes": 312672
+      },
+      {
+        "name": "great_sword_slash",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slash.fbx",
+        "bytes": 518240
+      },
+      {
+        "name": "great_sword_slash_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slash_1.fbx",
+        "bytes": 329376
+      },
+      {
+        "name": "great_sword_slide_attack",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_slide_attack.fbx",
+        "bytes": 451744
+      },
+      {
+        "name": "great_sword_strafe(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_strafe(1).fbx",
+        "bytes": 300304
+      },
+      {
+        "name": "great_sword_strafe",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_strafe.fbx",
+        "bytes": 294912
+      },
+      {
+        "name": "great_sword_strafe_1(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_strafe_1(1).fbx",
+        "bytes": 257104
+      },
+      {
+        "name": "great_sword_strafe_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_strafe_1.fbx",
+        "bytes": 251712
+      },
+      {
+        "name": "great_sword_turn(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_turn(1).fbx",
+        "bytes": 271632
+      },
+      {
+        "name": "great_sword_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_turn.fbx",
+        "bytes": 265888
+      },
+      {
+        "name": "great_sword_walk(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_walk(1).fbx",
+        "bytes": 309936
+      },
+      {
+        "name": "great_sword_walk",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_walk.fbx",
+        "bytes": 316512
+      },
+      {
+        "name": "bayonet_stab",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/bayonet_stab.fbx",
+        "bytes": 555984
+      },
+      {
+        "name": "double_dagger_stab",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/double_dagger_stab.fbx",
+        "bytes": 456256
+      },
+      {
+        "name": "draw_a_great_sword_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/draw_a_great_sword_1.fbx",
+        "bytes": 351616
+      },
+      {
+        "name": "draw_a_great_sword_2",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/draw_a_great_sword_2.fbx",
+        "bytes": 296528
+      }
+    ],
+    "spear_polearm": [
+      {
+        "name": "pike_walk",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/31/pike_walk.fbx",
+        "bytes": 788976
+      },
+      {
+        "name": "bayonet_stab",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/45/bayonet_stab.fbx",
+        "bytes": 556032
+      },
+      {
+        "name": "pike_walk",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/pike_walk.fbx",
+        "bytes": 788976
+      },
+      {
+        "name": "bayonet_stab",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/bayonet_stab.fbx",
+        "bytes": 555984
+      }
+    ],
+    "riding_mounted": [],
+    "knockback_death": [
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/04/dying.fbx",
+        "bytes": 422256
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_impact.fbx",
+        "bytes": 287680
+      },
+      {
+        "name": "zombie_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/zombie_dying.fbx",
+        "bytes": 584832
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/07/great_sword_impact.fbx",
+        "bytes": 301728
+      },
+      {
+        "name": "falling_back_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/09/falling_back_death.fbx",
+        "bytes": 421824
+      },
+      {
+        "name": "death_from_the_back",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/death_from_the_back.fbx",
+        "bytes": 495504
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/14/great_sword_impact.fbx",
+        "bytes": 273424
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/15/dying.fbx",
+        "bytes": 524960
+      },
+      {
+        "name": "death_from_back_headshot",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/19/death_from_back_headshot.fbx",
+        "bytes": 563040
+      },
+      {
+        "name": "death_from_front_headshot",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/19/death_from_front_headshot.fbx",
+        "bytes": 482192
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/19/dying.fbx",
+        "bytes": 610816
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/21/dying.fbx",
+        "bytes": 506592
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/22/dying.fbx",
+        "bytes": 539040
+      },
+      {
+        "name": "dying_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/22/dying_1.fbx",
+        "bytes": 540192
+      },
+      {
+        "name": "dying_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/22/dying_2.fbx",
+        "bytes": 726016
+      },
+      {
+        "name": "dying_backwards",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/22/dying_backwards.fbx",
+        "bytes": 622352
+      },
+      {
+        "name": "walking_to_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/24/walking_to_dying.fbx",
+        "bytes": 528960
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/great_sword_impact.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/great_sword_impact.fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/sword_and_shield_impact.fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/35/dying.fbx",
+        "bytes": 628384
+      },
+      {
+        "name": "walking_to_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/36/walking_to_dying.fbx",
+        "bytes": 547680
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/38/dying.fbx",
+        "bytes": 543792
+      },
+      {
+        "name": "flying_back_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/40/flying_back_death.fbx",
+        "bytes": 495216
+      },
+      {
+        "name": "death_from_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/41/death_from_right.fbx",
+        "bytes": 528288
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/great_sword_impact.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sword_and_shield_impact.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/45/dying.fbx",
+        "bytes": 800528
+      },
+      {
+        "name": "falling_flat_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/46/falling_flat_impact.fbx",
+        "bytes": 382576
+      },
+      {
+        "name": "rifle_run_to_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/47/rifle_run_to_dying.fbx",
+        "bytes": 442992
+      },
+      {
+        "name": "mutant_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/48/mutant_dying.fbx",
+        "bytes": 622352
+      },
+      {
+        "name": "falling_back_death",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/49/falling_back_death.fbx",
+        "bytes": 459264
+      },
+      {
+        "name": "death_from_the_front",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/50/death_from_the_front.fbx",
+        "bytes": 533664
+      },
+      {
+        "name": "mutant_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Creature_Pack/mutant_dying.fbx",
+        "bytes": 622352
+      },
+      {
+        "name": "death_from_front_headshot",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Lite_Rifle_Pack/death_from_front_headshot.fbx",
+        "bytes": 482192
+      },
+      {
+        "name": "death_from_back_headshot",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/death_from_back_headshot.fbx",
+        "bytes": 563040
+      },
+      {
+        "name": "death_from_front_headshot",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/death_from_front_headshot.fbx",
+        "bytes": 482192
+      },
+      {
+        "name": "death_from_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/death_from_right.fbx",
+        "bytes": 528288
+      },
+      {
+        "name": "death_from_the_back",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/death_from_the_back.fbx",
+        "bytes": 495504
+      },
+      {
+        "name": "death_from_the_front",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/death_from_the_front.fbx",
+        "bytes": 533664
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact.fbx",
+        "bytes": 287680
+      },
+      {
+        "name": "sword_and_shield_impact_1",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact_1.fbx",
+        "bytes": 282576
+      },
+      {
+        "name": "sword_and_shield_impact_2",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_impact_2.fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "zombie_dying",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Scary_Zombie_Pack/zombie_dying.fbx",
+        "bytes": 584832
+      },
+      {
+        "name": "sword_and_shield_impact(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact(1).fbx",
+        "bytes": 262944
+      },
+      {
+        "name": "sword_and_shield_impact(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact(2).fbx",
+        "bytes": 284112
+      },
+      {
+        "name": "sword_and_shield_impact",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_impact.fbx",
+        "bytes": 289440
+      },
+      {
+        "name": "walking_to_dying(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/walking_to_dying(1).fbx",
+        "bytes": 547680
+      },
+      {
+        "name": "walking_to_dying",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/walking_to_dying.fbx",
+        "bytes": 529376
+      },
+      {
+        "name": "zombie_dying",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/zombie_dying.fbx",
+        "bytes": 583808
+      },
+      {
+        "name": "rifle_run_to_dying",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/rifle_run_to_dying.fbx",
+        "bytes": 447264
+      },
+      {
+        "name": "flying_back_death",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/flying_back_death.fbx",
+        "bytes": 495216
+      },
+      {
+        "name": "great_sword_impact(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(1).fbx",
+        "bytes": 303008
+      },
+      {
+        "name": "great_sword_impact(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(2).fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "great_sword_impact(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(3).fbx",
+        "bytes": 327568
+      },
+      {
+        "name": "great_sword_impact(4)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact(4).fbx",
+        "bytes": 273424
+      },
+      {
+        "name": "great_sword_impact",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/great_sword_impact.fbx",
+        "bytes": 284112
+      },
+      {
+        "name": "mutant_dying",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/mutant_dying.fbx",
+        "bytes": 620976
+      },
+      {
+        "name": "death_from_back_headshot",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/death_from_back_headshot.fbx",
+        "bytes": 563040
+      },
+      {
+        "name": "death_from_front_headshot",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/death_from_front_headshot.fbx",
+        "bytes": 482192
+      },
+      {
+        "name": "death_from_right",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/death_from_right.fbx",
+        "bytes": 528288
+      },
+      {
+        "name": "death_from_the_back",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/death_from_the_back.fbx",
+        "bytes": 497648
+      },
+      {
+        "name": "death_from_the_front",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/death_from_the_front.fbx",
+        "bytes": 533664
+      },
+      {
+        "name": "dying(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(1).fbx",
+        "bytes": 610816
+      },
+      {
+        "name": "dying(2)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(2).fbx",
+        "bytes": 506112
+      },
+      {
+        "name": "dying(3)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(3).fbx",
+        "bytes": 543792
+      },
+      {
+        "name": "dying(4)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(4).fbx",
+        "bytes": 628400
+      },
+      {
+        "name": "dying(5)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(5).fbx",
+        "bytes": 797312
+      },
+      {
+        "name": "dying(6)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying(6).fbx",
+        "bytes": 524960
+      },
+      {
+        "name": "dying",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying.fbx",
+        "bytes": 422032
+      },
+      {
+        "name": "dying_1",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying_1.fbx",
+        "bytes": 537760
+      },
+      {
+        "name": "dying_2",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying_2.fbx",
+        "bytes": 539024
+      },
+      {
+        "name": "dying_3",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying_3.fbx",
+        "bytes": 723664
+      },
+      {
+        "name": "dying_backwards",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/dying_backwards.fbx",
+        "bytes": 620976
+      },
+      {
+        "name": "falling_back_death(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/falling_back_death(1).fbx",
+        "bytes": 422032
+      },
+      {
+        "name": "falling_back_death",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/falling_back_death.fbx",
+        "bytes": 459264
+      },
+      {
+        "name": "falling_flat_impact",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/falling_flat_impact.fbx",
+        "bytes": 383472
+      }
+    ],
+    "block_parry": [
+      {
+        "name": "outward_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/02/outward_block.fbx",
+        "bytes": 411168
+      },
+      {
+        "name": "left_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/05/left_block.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "right_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/05/right_block.fbx",
+        "bytes": 317776
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sword_and_shield_block_idle.fbx",
+        "bytes": 354432
+      },
+      {
+        "name": "right_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/12/right_block.fbx",
+        "bytes": 340928
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 366848
+      },
+      {
+        "name": "Standing_Block_Idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/31/Standing_Block_Idle.fbx",
+        "bytes": 478128
+      },
+      {
+        "name": "left_block",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/33/left_block.fbx",
+        "bytes": 327424
+      },
+      {
+        "name": "standing_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/41/standing_block_idle.fbx",
+        "bytes": 377472
+      },
+      {
+        "name": "Standing_Block_Idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Magic_Pack/Standing_Block_Idle.fbx",
+        "bytes": 478128
+      },
+      {
+        "name": "standing_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Melee_Axe_Pack/standing_block_idle.fbx",
+        "bytes": 377472
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_block_idle.fbx",
+        "bytes": 354432
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Sword_And_Shield_Pack/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 366848
+      },
+      {
+        "name": "sword_and_shield_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_block_idle.fbx",
+        "bytes": 355504
+      },
+      {
+        "name": "sword_and_shield_crouch_block_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/sword_and_shield_crouch_block_idle.fbx",
+        "bytes": 367808
+      },
+      {
+        "name": "right_block(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/right_block(1).fbx",
+        "bytes": 341680
+      },
+      {
+        "name": "right_block",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/right_block.fbx",
+        "bytes": 318816
+      },
+      {
+        "name": "standing_block_idle(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/standing_block_idle(1).fbx",
+        "bytes": 377472
+      },
+      {
+        "name": "Standing_Block_Idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/Standing_Block_Idle.fbx",
+        "bytes": 478128
+      },
+      {
+        "name": "left_block(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/left_block(1).fbx",
+        "bytes": 327424
+      },
+      {
+        "name": "left_block",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/left_block.fbx",
+        "bytes": 327312
+      },
+      {
+        "name": "outward_block",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/outward_block.fbx",
+        "bytes": 411008
+      }
+    ],
+    "locomotion_idle": [
+      {
+        "name": "breathing_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/01/breathing_idle.fbx",
+        "bytes": 1052768
+      },
+      {
+        "name": "ready_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/01/ready_idle.fbx",
+        "bytes": 403024
+      },
+      {
+        "name": "idle_to_running",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/03/idle_to_running.fbx",
+        "bytes": 286816
+      },
+      {
+        "name": "offensive_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/offensive_idle.fbx",
+        "bytes": 1083440
+      },
+      {
+        "name": "sprint_to_wall_climb",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/06/sprint_to_wall_climb.fbx",
+        "bytes": 389856
+      },
+      {
+        "name": "idle_to_sprint",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/08/idle_to_sprint.fbx",
+        "bytes": 286176
+      },
+      {
+        "name": "sprint_backward_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/sprint_backward_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/10/sprint_forward_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/13/sprint.fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "sprinting_forward_roll",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/13/sprinting_forward_roll.fbx",
+        "bytes": 324192
+      },
+      {
+        "name": "sprint_forward_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/18/sprint_forward_right.fbx",
+        "bytes": 326672
+      },
+      {
+        "name": "sprint_turn",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/18/sprint_turn.fbx",
+        "bytes": 285312
+      },
+      {
+        "name": "sprint_backward_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/19/sprint_backward_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "Standing_Sprint_Forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/20/Standing_Sprint_Forward.fbx",
+        "bytes": 266256
+      },
+      {
+        "name": "mutant_breathing_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/25/mutant_breathing_idle.fbx",
+        "bytes": 603984
+      },
+      {
+        "name": "two_cycle_sprint",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/26/two_cycle_sprint.fbx",
+        "bytes": 324192
+      },
+      {
+        "name": "sprint_backward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/31/sprint_backward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "crouched_to_sprinting",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/34/crouched_to_sprinting.fbx",
+        "bytes": 358752
+      },
+      {
+        "name": "standing_sprint_forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/40/standing_sprint_forward.fbx",
+        "bytes": 347408
+      },
+      {
+        "name": "sprint_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/41/sprint_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_to_backslide",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/44/sprint_to_backslide.fbx",
+        "bytes": 439824
+      },
+      {
+        "name": "charge",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/46/charge.fbx",
+        "bytes": 720608
+      },
+      {
+        "name": "sprint_forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/50/sprint_forward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/50/sprint_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "mutant_breathing_idle",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Creature_Pack/mutant_breathing_idle.fbx",
+        "bytes": 603984
+      },
+      {
+        "name": "Standing_Sprint_Forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Magic_Locomotion_Pack/Standing_Sprint_Forward.fbx",
+        "bytes": 266256
+      },
+      {
+        "name": "Standing_Sprint_Forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Magic_Pack/Standing_Sprint_Forward.fbx",
+        "bytes": 266256
+      },
+      {
+        "name": "sprint_backward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_backward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_backward_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_backward_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_backward_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_backward_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_forward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_forward_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_forward_right.fbx",
+        "bytes": 326672
+      },
+      {
+        "name": "sprint_left",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_right",
+        "path": "RawCC0/1-全套动作库带预览/1-全套动作库带预览/Pro_Rifle_Pack/sprint_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "standing_sprint_forward(1)",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/standing_sprint_forward(1).fbx",
+        "bytes": 347408
+      },
+      {
+        "name": "Standing_Sprint_Forward",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/Standing_Sprint_Forward.fbx",
+        "bytes": 266256
+      },
+      {
+        "name": "two_cycle_sprint",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/1/two_cycle_sprint.fbx",
+        "bytes": 325616
+      },
+      {
+        "name": "ready_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/ready_idle.fbx",
+        "bytes": 403024
+      },
+      {
+        "name": "sprint",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint.fbx",
+        "bytes": 257952
+      },
+      {
+        "name": "sprint_backward",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_backward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_backward_left",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_backward_left.fbx",
+        "bytes": 327312
+      },
+      {
+        "name": "sprint_backward_right",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_backward_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_forward.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_forward_left",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_forward_left.fbx",
+        "bytes": 327312
+      },
+      {
+        "name": "sprint_forward_right",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_forward_right.fbx",
+        "bytes": 326672
+      },
+      {
+        "name": "sprint_left",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_left.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_right",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_right.fbx",
+        "bytes": 326352
+      },
+      {
+        "name": "sprint_to_backslide",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_to_backslide.fbx",
+        "bytes": 443952
+      },
+      {
+        "name": "sprint_to_wall_climb",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_to_wall_climb.fbx",
+        "bytes": 390496
+      },
+      {
+        "name": "sprint_turn",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprint_turn.fbx",
+        "bytes": 285312
+      },
+      {
+        "name": "sprinting_forward_roll",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/2/sprinting_forward_roll.fbx",
+        "bytes": 324192
+      },
+      {
+        "name": "idle_to_running",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/idle_to_running.fbx",
+        "bytes": 288496
+      },
+      {
+        "name": "idle_to_sprint",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/idle_to_sprint.fbx",
+        "bytes": 287888
+      },
+      {
+        "name": "mutant_breathing_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/mutant_breathing_idle.fbx",
+        "bytes": 602208
+      },
+      {
+        "name": "offensive_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/3/offensive_idle.fbx",
+        "bytes": 1078752
+      },
+      {
+        "name": "breathing_idle",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/breathing_idle.fbx",
+        "bytes": 1052768
+      },
+      {
+        "name": "charge",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/charge.fbx",
+        "bytes": 718320
+      },
+      {
+        "name": "crouched_to_sprinting",
+        "path": "RawCC0/1-全套动作库带预览/maxion动作库/4/crouched_to_sprinting.fbx",
+        "bytes": 358752
+      }
+    ]
+  }
+}

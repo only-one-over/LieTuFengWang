@@ -31,11 +31,14 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, r"e:\game\asset_tool")
+sys.path.insert(0, r"E:\game-app\Tools")
 from build_game_heroes import bake_full_game_animations, world_euler_to_bone_quat
+from cc0_human_lib import build_mh_soldier_head_mesh, box_blur_2d as _cc0_blur, load_image_topdown as _load_td
 from rigged_generals import (
     SkinBuilder,
     build_sculpted_head,
     create_shared_rig,
+    solve_weights,
 )
 
 UNITY_ROOT = Path(r"E:\game-app")
@@ -323,12 +326,21 @@ def generate_soldier_atlas() -> None:
     wood_cc0 = _load_cc0_gray("timber_wood", "diff", TILE)
     dirt_cc0 = _load_cc0_gray("dirt_road", "diff", TILE)
     rock_cc0 = _load_cc0_gray("cliff_rock", "diff", TILE)
+    steel_cc0 = _load_cc0_gray("forged_steel", "diff", TILE)
+    leather_cc0 = _load_cc0_gray("worn_leather", "diff", TILE)
+    linen_cc0 = _load_cc0_gray("woven_linen", "diff", TILE)
     if wood_cc0 is None:
         wood_cc0 = _fbm(TILE, 8, 4, 101)
     if dirt_cc0 is None:
         dirt_cc0 = _fbm(TILE, 10, 4, 202)
     if rock_cc0 is None:
         rock_cc0 = _fbm(TILE, 8, 4, 303)
+    if steel_cc0 is None:
+        steel_cc0 = rock_cc0
+    if leather_cc0 is None:
+        leather_cc0 = _fbm(TILE, 14, 4, 555)
+    if linen_cc0 is None:
+        linen_cc0 = _fbm(TILE, 12, 4, 444)
 
     u = np.linspace(0.0, 1.0, TILE, dtype=np.float32)[None, :]
     v = np.linspace(0.0, 1.0, TILE, dtype=np.float32)[:, None]
@@ -380,10 +392,10 @@ def generate_soldier_atlas() -> None:
     scratch = _hash_noise(TILE, TILE, 6, 96, 333)
     border_r = _smoothstep(0.11, 0.05, np.abs(v - 0.10)) + _smoothstep(0.11, 0.05, np.abs(v - 0.90))
     riv_row = _smoothstep(0.032, 0.012, np.sqrt((((u * 8.0) % 1.0) - 0.5) ** 2 * 0.06 + (v - 0.10) ** 2))
-    ir_h = 0.52 + 0.10 * flute + 0.08 * border_r + 0.24 * riv_row + (rock_cc0 - 0.5) * 0.09 + (scratch - 0.5) * 0.05
+    ir_h = 0.52 + 0.10 * flute + 0.08 * border_r + 0.24 * riv_row + (steel_cc0 - 0.5) * 0.14 + (scratch - 0.5) * 0.05
     ir_wear = np.clip(border_r * 0.4 + _smoothstep(0.76, 0.92, scratch) * 0.55, 0.0, 1.0)
     ir_alb = np.broadcast_to(np.array([0.72, 0.75, 0.80]), (TILE, TILE, 3)).copy()
-    ir_alb *= (0.86 + 0.22 * rock_cc0 + 0.18 * ir_wear)[:, :, None]
+    ir_alb *= (0.82 + 0.28 * steel_cc0 + 0.16 * ir_wear)[:, :, None]
     ir_ao = np.clip(0.84 + 0.16 * flute - 0.22 * _smoothstep(0.15, 0.11, np.abs(v - 0.10)) * (1.0 - border_r), 0.5, 1.0)
     put(1, 3, ir_alb, ir_h, 0.62, 0.54 + 0.22 * ir_wear, ir_ao, m_armor=1.0)
 
@@ -393,14 +405,14 @@ def generate_soldier_atlas() -> None:
     weave = 0.5 * (weave_u + weave_v)
     folds = _fbm(TILE, 5, 4, 444)
     hem = _smoothstep(0.08, 0.02, v)
-    cl_h = 0.48 + 0.18 * (folds - 0.5) + 0.07 * (weave - 0.5) + 0.10 * hem
-    cl_val = 0.80 + 0.24 * (folds - 0.5) + 0.08 * (weave - 0.5) - 0.12 * hem * (1.0 - weave)
+    cl_h = 0.48 + 0.16 * (folds - 0.5) + 0.12 * (linen_cc0 - 0.5) + 0.05 * (weave - 0.5) + 0.10 * hem
+    cl_val = 0.80 + 0.20 * (folds - 0.5) + 0.14 * (linen_cc0 - 0.5) - 0.12 * hem * (1.0 - weave)
     cl_alb = np.stack([cl_val, cl_val, cl_val], axis=-1)
     cl_ao = 0.72 + 0.28 * folds
     put(2, 3, cl_alb, cl_h, 0.0, 0.14, cl_ao, m_team=1.0)
 
-    # (3,3) Tanned Leather & Straps (belt / boots)
-    lg = _fbm(TILE, 14, 4, 555)
+    # (3,3) Tanned Leather & Straps (belt / boots) — blended with Poly Haven CC0 worn_leather
+    lg = 0.45 * _fbm(TILE, 14, 4, 555) + 0.55 * leather_cc0
     stitch = (_smoothstep(0.02, 0.006, np.abs(v - 0.12)) + _smoothstep(0.02, 0.006, np.abs(v - 0.88))) * ((np.sin(u * math.tau * 22.0) > 0.1).astype(np.float32))
     le_h = 0.48 + 0.14 * (lg - 0.5) + 0.22 * stitch
     le_alb = np.stack([0.34 + 0.14 * lg, 0.20 + 0.09 * lg, 0.12 + 0.06 * lg], axis=-1)
@@ -451,10 +463,10 @@ def generate_soldier_atlas() -> None:
     pl_alb = np.stack([pl_val, pl_val, pl_val], axis=-1) * (1.0 - pl_border[:, :, None] * 0.7) + np.array([0.86, 0.68, 0.28])[None, None, :] * (pl_border[:, :, None] * 0.7)
     put(3, 1, pl_alb, 0.48 + 0.18 * (fiber - 0.5), pl_border * 0.65, 0.20 + pl_border * 0.35, 0.78 + 0.22 * fiber, m_team=1.0 - pl_border)
 
-    # (2,1) Neutral weathered skin (hands/nose/ears)
+    # (2,1) Neutral weathered skin (hands) — tone-matched to realistic soldier face sheet
     sk = _fbm(TILE, 10, 4, 999)
-    sk_alb = np.broadcast_to(np.array([0.74, 0.55, 0.42]), (TILE, TILE, 3)).copy() * (0.93 + 0.14 * sk)[:, :, None]
-    put(2, 1, sk_alb, 0.50 + 0.05 * (sk - 0.5), 0.0, 0.22, 0.88 + 0.12 * sk)
+    sk_alb = np.broadcast_to(np.array([0.76, 0.56, 0.43]), (TILE, TILE, 3)).copy() * (0.94 + 0.12 * sk)[:, :, None]
+    put(2, 1, sk_alb, 0.50 + 0.04 * (sk - 0.5), 0.0, 0.26, 0.90 + 0.10 * sk)
 
     # (2,0) Boiled-Leather Brigandine (archers' light armor)
     br_h = 0.45 + 0.28 * (1.0 - rv) * plate_mask + (lg - 0.5) * 0.08 + rivet * 0.22
@@ -469,18 +481,46 @@ def generate_soldier_atlas() -> None:
     sc_val = 0.58 + 0.22 * wrap_s + 0.12 * (wf - 0.5)
     put(3, 0, np.stack([sc_val * 1.02, sc_val * 0.98, sc_val * 0.92], axis=-1), 0.40 + 0.32 * wrap_s, 0.0, 0.12, 0.56 + 0.44 * wrap_s, m_team=0.65)
 
-    # Bottom-left 512x512: 4 realistic weathered faces in 2x2 grid
-    for idx, (fc, fr) in enumerate([(0, 0), (1, 0), (0, 1), (1, 1)]):
-        f_alb, f_h, f_ao = _draw_face_tile(idx)
-        put(fc, fr, f_alb, f_h, 0.0, 0.22, f_ao, m_face=1.0)
+    # Bottom-left 512x512: 4 realistic weathered East Asian soldier faces in 2x2 grid
+    # (sourced from E:\game-app\Tools\CC0_Human\soldier_faces_2x2.jpg, cleanly 2x2 downsampled per 512->256 tile!)
+    face_sheet_path = UNITY_ROOT / "Tools" / "CC0_Human" / "soldier_faces_2x2.jpg"
+    face_quads: list[np.ndarray] = []
+    if face_sheet_path.exists():
+        fs_td = _load_td(face_sheet_path, as_linear=False)[:, :, :3]
+        # Top-left, Top-right, Bottom-left, Bottom-right (in top-down coordinates)
+        h2, w2 = fs_td.shape[0] // 2, fs_td.shape[1] // 2
+        for (ry0, ry1, rx0, rx1) in [(0, h2, 0, w2), (0, h2, w2, w2 * 2), (h2, h2 * 2, 0, w2), (h2, h2 * 2, w2, w2 * 2)]:
+            q = fs_td[ry0:ry1, rx0:rx1]
+            # Clean 2x box downsample if 512->256, else bilinear stride
+            if q.shape[0] == TILE * 2 and q.shape[1] == TILE * 2:
+                q256 = q.reshape(TILE, 2, TILE, 2, 3).mean(axis=(1, 3))
+            else:
+                yi = np.linspace(0, q.shape[0] - 1, TILE).astype(np.int32)
+                xi = np.linspace(0, q.shape[1] - 1, TILE).astype(np.int32)
+                q256 = q[yi[:, None], xi[None, :]]
+            # Flip to bottom-up to match SkinBuilder / _save_png convention (y=0 bottom/chin, y=255 top/crown)
+            face_quads.append(np.clip(q256[::-1] * 1.04, 0.0, 1.0).astype(np.float32))
+        print(f"[Atlas] Loaded 4 realistic soldier face quadrants from {face_sheet_path.name}")
 
-    # Compute crisp tangent-space normal map from heightfield (per-tile clamped so no seam spike across tiles!)
+    for idx, (fc, fr) in enumerate([(0, 1), (1, 1), (0, 0), (1, 0)]):
+        if len(face_quads) == 4:
+            f_alb = face_quads[idx]
+            fl = 0.299 * f_alb[:, :, 0] + 0.587 * f_alb[:, :, 1] + 0.114 * f_alb[:, :, 2]
+            f_hp = (fl - _cc0_blur(fl, 2)) * 0.65 + (_cc0_blur(fl, 1) - _cc0_blur(fl, 6)) * 0.35
+            f_h = np.clip(0.50 + f_hp * 0.42, 0.0, 1.0)
+            f_ao = np.clip(0.84 + 0.16 * _cc0_blur(fl, 3), 0.55, 1.0)
+        else:
+            f_alb, f_h, f_ao = _draw_face_tile(idx)
+        put(fc, fr, f_alb, f_h, 0.0, 0.30, f_ao, m_face=1.0)
+
+    # Compute crisp tangent-space normal map from heightfield (gentler strength on the 2x2 face quadrant!)
     normal = np.zeros((ATLAS_SIZE, ATLAS_SIZE, 3), dtype=np.float32)
-    strength = 4.2
     for tr in range(4):
         for tc in range(4):
             y0, y1 = tr * TILE, (tr + 1) * TILE
             x0, x1 = tc * TILE, (tc + 1) * TILE
+            is_face_tile = (tr < 2 and tc < 2)
+            strength = 1.45 if is_face_tile else 4.2
             hp = np.pad(height[y0:y1, x0:x1], 1, mode="edge")
             dx = (hp[1:-1, 2:] - hp[1:-1, :-2]) * strength
             dy = (hp[2:, 1:-1] - hp[:-2, 1:-1]) * strength
@@ -644,8 +684,31 @@ def _add_limbs_detailed(sb: SkinBuilder, heavy: bool) -> None:
             (sx * 0.276, -0.013, 0.875, 0.048, 0.046),
             (sx * 0.279, -0.015, 0.896, 0.049, 0.047),
         ], "arm_L" if sx > 0 else "arm_R", n=10, smooth=False)
-        # Hand / mitten-fist
-        sb.sphere("skin", sx * 0.285, -0.020, 0.822, 0.036, 0.038, 0.054, "arm_L" if sx > 0 else "arm_R", n=10, rings=5)
+        # Sculpted anatomical gripped hand (beveled palm + curled 4-finger knuckle ridge + opposing thumb)
+        arm_reg = "arm_L" if sx > 0 else "arm_R"
+        hand_bone = "hand_L" if sx > 0 else "hand_R"
+        hx, hy, hz = sx * 0.283, -0.019, 0.858
+        hv0 = len(sb.verts)
+        # Palm block (wrist -> knuckles)
+        sb.loft("skin", [
+            (hx, hy, hz + 0.012, 0.024, 0.032),
+            (hx + sx * 0.004, hy - 0.004, hz - 0.022, 0.027, 0.038),
+            (hx + sx * 0.005, hy - 0.007, hz - 0.048, 0.025, 0.036),
+        ], arm_reg, n=8, shape="box", smooth=True, cap_bottom=True, cap_top=True)
+        # Curled 4-finger segments (slight individual knuckle step-down for crisp silhouette!)
+        for fi, (fy_off, f_len, f_r) in enumerate([(-0.024, 0.040, 0.0095), (-0.008, 0.044, 0.010), (0.008, 0.041, 0.0095), (0.022, 0.034, 0.0082)]):
+            sb.loft("skin", [
+                (hx + sx * 0.006, hy - 0.006 + fy_off, hz - 0.044, f_r, f_r * 1.05),
+                (hx - sx * 0.008, hy - 0.008 + fy_off, hz - 0.044 - f_len * 0.58, f_r * 0.92, f_r * 0.96),
+                (hx - sx * 0.022, hy - 0.006 + fy_off, hz - 0.044 - f_len * 0.42, f_r * 0.78, f_r * 0.82),
+            ], arm_reg, n=6, smooth=True, cap_bottom=True, cap_top=True)
+        # Opposing curved thumb wrapping across front-inner side of grip
+        sb.loft("skin", [
+            (hx - sx * 0.004, hy - 0.028, hz - 0.008, 0.013, 0.013),
+            (hx - sx * 0.018, hy - 0.038, hz - 0.030, 0.0115, 0.0115),
+            (hx - sx * 0.024, hy - 0.026, hz - 0.048, 0.0095, 0.0095),
+        ], arm_reg, n=6, smooth=True, cap_bottom=True, cap_top=True)
+        _set_single_bone(sb, hv0, hand_bone)
 
         # Legs: baggy trouser thigh
         leg_reg = "leg_L" if sx > 0 else "leg_R"
@@ -678,16 +741,32 @@ def _add_limbs_detailed(sb: SkinBuilder, heavy: bool) -> None:
         ], leg_reg, n=10, smooth=False, cap_bottom=True, cap_top=True)
 
 
+def _append_cc0_soldier_head(sb: SkinBuilder, target_tris: int = 580) -> None:
+    """Append decimated MakeHuman/MPFB2 CC0-1.0 East Asian male head + upper neck into SkinBuilder,
+    positioned so eyes (~z=1.595) sit cleanly visible beneath the Han helmet brass brow band (z=1.628)!"""
+    hm = build_mh_soldier_head_mesh(target_tris=target_tris, width=0.174, z_chin=1.472, z_crown=1.714, y_center=0.010)
+    uv_data = hm.uv_layers.active.data
+    v_base = len(sb.verts)
+    for v in hm.vertices:
+        sb.verts.append((float(v.co.x), float(v.co.y), float(v.co.z)))
+        sb.vert_weights.append({"head": 1.0})
+    for poly in hm.polygons:
+        ids = tuple(v_base + vi for vi in poly.vertices)
+        luvs = [(float(uv_data[li].uv.x), float(uv_data[li].uv.y)) for li in poly.loop_indices]
+        sb._add_face(ids, "face", True, luvs)
+    bpy.data.meshes.remove(hm, do_unlink=True)
+
+
 def build_soldier_body_sb(name: str, heavy: bool) -> SkinBuilder:
     """Build a crisp, gritty, high-silhouette Han-dynasty soldier body (without helmet/weapons)."""
     sb = SkinBuilder(name)
 
-    # 1. Sculpted head + gritty wrapped neck scarf / chin gorget (护颌领巾)
-    build_sculpted_head(sb, face_mat="face", skin_mat="skin", width=0.110, depth=0.116, height_scale=0.90)
+    # 1. MakeHuman CC0 sculpted East Asian head + wrapped neck scarf (护颌领巾, lowered so chin shows cleanly!)
+    _append_cc0_soldier_head(sb, target_tris=580)
     sb.loft("scarf", [
-        (0.0, 0.002, 1.420, 0.118, 0.112),
-        (0.0, -0.006, 1.475, 0.102, 0.098),
-        (0.0, -0.010, 1.525, 0.092, 0.090),
+        (0.0, 0.002, 1.415, 0.116, 0.110),
+        (0.0, -0.006, 1.458, 0.098, 0.094),
+        (0.0, -0.008, 1.494, 0.084, 0.082),
     ], "head", n=14, smooth=False, cap_bottom=True, cap_top=True)
 
     # 2. Under-tunic & flared battle skirt

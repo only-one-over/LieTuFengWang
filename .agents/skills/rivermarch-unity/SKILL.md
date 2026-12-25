@@ -9,13 +9,16 @@ description: >
 
 ## 1. Project & Toolchain Facts
 - **Unity Project Root**: `E:\game-app` (Unity `6000.7.0f1`, URP `17.7.0`, New Input System `6.7.0`, `activeInputHandler: 1` — never use legacy `UnityEngine.Input`).
-- **Unity Executable**: `C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe`.
+- **Unity Executable**: Follow `verify_unity.ps1` resolution (UNITY_EDITOR_PATH, Hub default, then F:\unity\unity). Use the version from ProjectVersion.txt.
 - **Blender / Python Asset Pipeline**: `e:\game\.asset-env\Scripts\python.exe` (Blender 4.5.3 + NumPy; note: **no PIL/Pillow** — use `bpy.data.images` + `numpy`).
 - **Hunyuan3D-2 Mini Standalone**: `E:\Hunyuan3D-2-Mini\` (RTX 5060 8GB, CUDA 12.8).
-- **Art Direction**: Gritty realistic Three Kingdoms cold-weapon style (*Total War: Three Kingdoms* / *Mount & Blade II: Bannerlord*).
+- **Art Direction**: Preserve existing realistic scenes. Use [the stylized Three Kingdoms guide](../blender-production/references/style.md) for new stylized work. Offline samples under Artifacts/Studio use Blender verification only. Apply Unity gates when publishing into Assets.
 - **Target Platforms**: Android/iOS mobile app (plus PC & Android emulators like MuMu 12 / 雷电 9).
 
 ## 2. Three-Source Asset Pipeline
+
+**Local stylized battlefield.** With the matching 4012, 4015 and 4030 packs under Assets/RawAssets, run `python Tools/Studio/extract_battle.py`. Unity menu `RiverMarch/Battle art/Apply to MobileBattleSlice` saves direct scene bindings, preview poses, simplified bodies and BAT meshes. SetupAll also applies these when staged. Sources and generated assets stay in ignored Assets/ThirdParty/Synty. Keep the locally bound MobileBattleSlice scene out of public commits. Generate a portable scene via SetupAll in a separate checkout without private art. The original prefabs, rig and animation texture are inputs for rebuilds.
+
 1. **Realistic Environment Base**: Free commercial **CC0 1.0** (Poly Haven / ambientCG 1K/2K PBR maps & skies, stored in `Assets/Art/CC0/` with `LICENSE_CC0.json`). Never build low-poly cone trees or smooth sphere rocks.
 2. **Rig & Locomotion**: Standard `Unity Humanoid` base bodies (`MPFB2` / Blender) + **Mixamo / open mocap** clips (avoid hand-keyed procedural animations for final combat).
 3. **Unique Three Kingdoms Pieces**: Local **Hunyuan3D-2 Mini** for modular helmets, pauldrons, capes, hero heads, weapons, banners, and signature landmarks — attached to the shared rig rather than monolithic glued statues.

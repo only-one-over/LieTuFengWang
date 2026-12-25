@@ -6,7 +6,25 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/RiverMarchTitle.unity
+    guid: 523d4b75cdbb0304e833a8b0549afcbc
+  - enabled: 1
+    path: Assets/Scenes/WorldMap.unity
+    guid: 1fc5f6a08bec3574ab5b60ed1dea2ba6
+  - enabled: 1
     path: Assets/Scenes/MobileBattleSlice.unity
     guid: a874d038533cb7848b144884d728848a
+  - enabled: 1
+    path: Assets/Scenes/TownStreet.unity
+    guid: 673e16a3f8bfba24e8a7d0978eecf6dc
+  - enabled: 1
+    path: Assets/Scenes/BattleLab.unity
+    guid: e7f64b1bf52fc7742b3663488cd5b090
+  - enabled: 1
+    path: Assets/Scenes/CharacterForge.unity
+    guid: 3e53794fa227e83448eb016a01ba5603
+  - enabled: 1
+    path: Assets/Scenes/TroopForge.unity
+    guid: d421b82584a2fad47ba1385ad00b8502
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

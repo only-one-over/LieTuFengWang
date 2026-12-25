@@ -36,6 +36,7 @@ Shader "RiverMarch/URP_ShallowWater"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "RiverMarchAtmosphere.hlsl"
+            #include "RiverMarchMeadow.hlsl"
 
             TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap);
 
@@ -141,6 +142,7 @@ Shader "RiverMarch/URP_ShallowWater"
                 float wsNoise = sin(posWS.x * 5.3 + cos(posWS.z * 4.7 + _Time.y * 0.9) * 2.1) * cos(posWS.z * 6.9 - sin(posWS.x * 5.1 - _Time.y * 1.1) * 1.8);
                 float foamWave = sin(effDepth * 38.0 - _Time.y * 2.2 + wsNoise * 3.4 + n1.x * 14.0) * 0.5 + 0.5;
                 float foam = edgeFade * contactBand * smoothstep(0.42, 0.88, foamWave) * smoothstep(-0.35, 0.55, wsNoise);
+                foam = saturate(foam + edgeFade * RMSurf(effDepth,_Time.y,wsNoise*.5+.5) * .5);
                 col = lerp(col, _FoamColor.rgb * lerp(0.68h, 0.96h, shadow), foam * 0.30);
 
                 half alpha = lerp(0.0, _DeepColor.a, smoothstep(0.0, 0.62, IN.depthMask));

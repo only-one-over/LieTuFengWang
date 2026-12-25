@@ -34,7 +34,9 @@ Run via:
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import shutil
 import sys
 from math import atan2, cos, pi, sin, sqrt, tau
 from pathlib import Path
@@ -110,8 +112,10 @@ def _erode_mask(mask: np.ndarray, iters: int) -> np.ndarray:
     return m
 
 
-def _bleed_rgb_from_mask(rgb: np.ndarray, valid: np.ndarray, iters: int) -> np.ndarray:
-    """Propagate clean interior RGB outward across fringe/empty pixels so white background halos never bleed onto side UVs."""
+def _bleed_rgb_from_mask(rgb: np.ndarray, valid: np.ndarray, iters: int,
+                         restrict_to: np.ndarray | None = None) -> np.ndarray:
+    """Propagate clean interior RGB outward across fringe/empty pixels.
+    When `restrict_to` is provided, growth is strictly confined inside that mask (prevents jumping UV island gutters!)."""
     out = rgb.copy()
     filled = valid.copy()
     for _ in range(iters):
@@ -125,6 +129,8 @@ def _bleed_rgb_from_mask(rgb: np.ndarray, valid: np.ndarray, iters: int) -> np.n
             acc += sc * sm[..., None]
             cnt += sm.astype(np.float32)
         grow = (~filled) & (cnt > 0.0)
+        if restrict_to is not None:
+            grow &= restrict_to
         if not grow.any():
             break
         out = np.where(grow[..., None], acc / np.maximum(cnt[..., None], 1.0), out)
@@ -389,27 +395,306 @@ def load_and_normalize_hy3d(glb_path: Path, name: str, target_h: float) -> bpy.t
     return obj
 
 
-def retopo_and_unwrap(high_obj: bpy.types.Object, name: str, target_tris: int = 10800,
+def _sample_bicubic(img_arr: np.ndarray, u_px: np.ndarray, v_px: np.ndarray) -> np.ndarray:
+    """Vectorized Catmull-Rom bicubic sampling on (H, W, C) array (top-down row order)."""
+    h, w, c = img_arr.shape
+    x = np.clip(u_px, 0.0, w - 1.0001)
+    y = np.clip(v_px, 0.0, h - 1.0001)
+    ix = np.floor(x).astype(np.int32)
+    iy = np.floor(y).astype(np.int32)
+    fx = (x - ix).astype(np.float32)
+    fy = (y - iy).astype(np.float32)
+
+    def _w(t: np.ndarray):
+        t2 = t * t
+        t3 = t2 * t
+        return (
+            -0.5 * t + t2 - 0.5 * t3,
+            1.0 - 2.5 * t2 + 1.5 * t3,
+            0.5 * t + 2.0 * t2 - 1.5 * t3,
+            -0.5 * t2 + 0.5 * t3,
+        )
+
+    wx = _w(fx)
+    wy = _w(fy)
+    out = np.zeros((*u_px.shape, c), dtype=np.float32)
+    for j in range(-1, 3):
+        yy = np.clip(iy + j, 0, h - 1)
+        row = np.zeros_like(out)
+        for i in range(-1, 3):
+            xx = np.clip(ix + i, 0, w - 1)
+            row += img_arr[yy, xx] * wx[i + 1][..., None]
+        out += row * wy[j + 1][..., None]
+    out = np.clip(out, 0.0, 1.0)
+    if c >= 4:
+        valid = (u_px >= 0.0) & (u_px <= w - 1.001) & (v_px >= 0.0) & (v_px <= h - 1.001)
+        out[~valid, 3] = 0.0
+    return out
+
+
+def _resize_bilinear_2d(arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
+    """Smooth bilinear resize for a 2D (H, W) or 3D (H, W, C) float32 array."""
+    is_2d = arr.ndim == 2
+    src = arr[..., None] if is_2d else arr
+    sh, sw, c = src.shape
+    if sh == out_h and sw == out_w:
+        return arr.copy()
+    ys = np.linspace(0.0, sh - 1.0, out_h, dtype=np.float32)
+    xs = np.linspace(0.0, sw - 1.0, out_w, dtype=np.float32)
+    y0 = np.floor(ys).astype(np.int32)
+    x0 = np.floor(xs).astype(np.int32)
+    y1 = np.minimum(y0 + 1, sh - 1)
+    x1 = np.minimum(x0 + 1, sw - 1)
+    fy = (ys - y0)[:, None, None]
+    fx = (xs - x0)[None, :, None]
+    c00 = src[y0[:, None], x0[None, :]]
+    c10 = src[y0[:, None], x1[None, :]]
+    c01 = src[y1[:, None], x0[None, :]]
+    c11 = src[y1[:, None], x1[None, :]]
+    out = (c00 * (1.0 - fx) + c10 * fx) * (1.0 - fy) + (c01 * (1.0 - fx) + c11 * fx) * fy
+    return out[..., 0] if is_2d else out
+
+
+def _box_blur_2d(arr: np.ndarray, radius: int = 3) -> np.ndarray:
+    if radius <= 0:
+        return arr.copy()
+    k = 2 * radius + 1
+    pad = np.pad(arr, radius, mode="edge")
+    cs = np.cumsum(np.pad(pad, ((1, 0), (0, 0)), mode="constant"), axis=0)
+    v = (cs[k:, :] - cs[:-k, :]) / k
+    cs2 = np.cumsum(np.pad(v, ((0, 0), (1, 0)), mode="constant"), axis=1)
+    return (cs2[:, k:] - cs2[:, :-k]) / k
+
+
+def _dilate_mask(mask: np.ndarray, iters: int) -> np.ndarray:
+    m = mask.copy()
+    for _ in range(iters):
+        m = (
+            m
+            | np.roll(m, 1, axis=0) | np.roll(m, -1, axis=0)
+            | np.roll(m, 1, axis=1) | np.roll(m, -1, axis=1)
+        )
+    return m
+
+
+def _align_and_color_match_hd(hd_path: Path, ref_rgba_path: Path, name: str, out_res: int = 1024) -> np.ndarray | None:
+    """Load an AI-restored 1:1 HD front portrait, auto-align (dx, dy, scale) via coarse-to-fine
+    edge+luma NCC against the exact orthographic 3D reference, match RGB tone, and pre-bleed outward."""
+    if not hd_path.exists() or not ref_rgba_path.exists():
+        return None
+    # Load raw sRGB bytes (top-down)
+    def _load_raw(p: Path) -> np.ndarray:
+        im = bpy.data.images.load(str(p.resolve()), check_existing=False)
+        im.colorspace_settings.name = "Non-Color"
+        w, h = im.size[0], im.size[1]
+        buf = np.empty(w * h * 4, dtype=np.float32)
+        im.pixels.foreach_get(buf)
+        bpy.data.images.remove(im)
+        return np.flipud(buf.reshape((h, w, 4))).copy()
+
+    hd_raw = _load_raw(hd_path)
+    ref_raw = _load_raw(ref_rgba_path)
+    hd_rgb = _resize_bilinear_2d(hd_raw[..., :3], out_res, out_res)
+    ref_rgb = _resize_bilinear_2d(ref_raw[..., :3], out_res, out_res)
+    ref_fg = _resize_bilinear_2d(ref_raw[..., 3], out_res, out_res) > 0.85
+    # Composite ref onto white for clean edge comparison
+    ref_comp = np.where(ref_fg[..., None], ref_rgb, 1.0)
+
+    def _feat(rgb_img: np.ndarray, sz: int = 256) -> np.ndarray:
+        sm = _resize_bilinear_2d(rgb_img, sz, sz)
+        lum = 0.299 * sm[..., 0] + 0.587 * sm[..., 1] + 0.114 * sm[..., 2]
+        gx = np.roll(lum, -1, axis=1) - np.roll(lum, 1, axis=1)
+        gy = np.roll(lum, -1, axis=0) - np.roll(lum, 1, axis=0)
+        edge = np.sqrt(gx * gx + gy * gy)
+        return (edge * 1.4 + lum * 0.45).astype(np.float32)
+
+    sz = 256
+    f_ref = _feat(ref_comp, sz)
+    f_hd = _feat(hd_rgb, sz)
+    mask_s = _erode_mask(_resize_bilinear_2d(ref_fg.astype(np.float32), sz, sz) > 0.8, 3)
+    # Emphasize interior face/head band (upper 78% of frame)
+    yy_g, xx_g = np.mgrid[0:sz, 0:sz].astype(np.float32)
+    r_vec = f_ref[mask_s]
+    r_vec = r_vec - r_vec.mean()
+    r_norm = float(np.linalg.norm(r_vec)) + 1e-6
+    ctr = sz * 0.5
+    f_hd_3 = f_hd[..., None]
+
+    def _score(dx_s: float, dy_s: float, sc: float) -> float:
+        # Sample f_hd at (x - ctr)/sc + ctr + dx_s
+        ux = (xx_g[mask_s] - ctr) / sc + ctr + dx_s
+        uy = (yy_g[mask_s] - ctr) / sc + ctr + dy_s
+        uc = np.clip(ux, 0.0, sz - 1.001)
+        vc = np.clip(uy, 0.0, sz - 1.001)
+        x0 = np.floor(uc).astype(np.int32)
+        y0 = np.floor(vc).astype(np.int32)
+        fx = uc - x0
+        fy = vc - y0
+        val = (
+            f_hd[y0, x0] * (1 - fx) * (1 - fy)
+            + f_hd[y0, x0 + 1] * fx * (1 - fy)
+            + f_hd[y0 + 1, x0] * (1 - fx) * fy
+            + f_hd[y0 + 1, x0 + 1] * fx * fy
+        )
+        v = val - val.mean()
+        return float(np.dot(r_vec, v) / (r_norm * (float(np.linalg.norm(v)) + 1e-6)))
+
+    best = (-1.0, 0.0, 0.0, 1.0)
+    for sc in (0.95, 0.975, 1.00, 1.025, 1.05):
+        for dy in range(-6, 7, 1):
+            for dx in range(-6, 7, 1):
+                c = _score(float(dx), float(dy), sc)
+                if c > best[0]:
+                    best = (c, float(dx), float(dy), sc)
+    # Fine sub-pixel search
+    _, bdx, bdy, bsc = best
+    for dsc in (-0.015, -0.010, -0.005, 0.0, 0.005, 0.010, 0.015):
+        for ddy in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
+            for ddx in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
+                c = _score(bdx + ddx, bdy + ddy, bsc + dsc)
+                if c > best[0]:
+                    best = (c, bdx + ddx, bdy + ddy, bsc + dsc)
+
+    ncc, dx_s, dy_s, sc = best
+    k_px = out_res / float(sz)
+    dx_px, dy_px = dx_s * k_px, dy_s * k_px
+    print(f"  [HDAlign] {name}: src={hd_raw.shape[1]}x{hd_raw.shape[0]} dx={dx_px:+.1f}px dy={dy_px:+.1f}px scale={sc:.4f} ncc={ncc:.4f}")
+    if ncc < 0.48:
+        print(f"  [HDAlign][WARN] Low NCC ({ncc:.3f}) for {name} — check visual alignment carefully!")
+
+    # Warp full-res original hd_raw[..., :3] directly into out_res x out_res via Catmull-Rom bicubic
+    sy_h, sx_h = hd_raw.shape[0] / float(out_res), hd_raw.shape[1] / float(out_res)
+    gy, gx = np.mgrid[0:out_res, 0:out_res].astype(np.float32)
+    c_out = out_res * 0.5
+    ux = ((gx - c_out) / sc + c_out + dx_px) * sx_h
+    uy = ((gy - c_out) / sc + c_out + dy_px) * sy_h
+    aligned = _sample_bicubic(hd_raw[..., :3], ux, uy)
+
+    # Also detect white background inside aligned HD portrait (in case HD silhouette is 1-2px narrower than 3D ref)
+    lum_a = 0.299 * aligned[..., 0] + 0.587 * aligned[..., 1] + 0.114 * aligned[..., 2]
+    sat_a = aligned.max(axis=-1) - aligned.min(axis=-1)
+    near_border = ref_fg & (~_erode_mask(ref_fg, 10))
+    hd_white_bg = near_border & (lum_a > 0.90) & (sat_a < 0.08)
+    core = _erode_mask(ref_fg & (~hd_white_bg), 3)
+
+    # Subtle per-channel tone match (65% toward reference mean/std inside core so front seamlessly matches side/back!)
+    if core.sum() > 200:
+        for ch in range(3):
+            rm = float(ref_rgb[..., ch][core].mean())
+            rs = float(ref_rgb[..., ch][core].std()) + 1e-4
+            hm = float(aligned[..., ch][core].mean())
+            hs_c = float(aligned[..., ch][core].std()) + 1e-4
+            matched = (aligned[..., ch] - hm) * (rs / hs_c) + rm
+            aligned[..., ch] = np.clip(aligned[..., ch] * 0.38 + matched * 0.62, 0.0, 1.0)
+
+    # Bleed clean interior RGB outward 28 px so grazing helmet/cheek/hair edges NEVER sample white!
+    aligned_bled = _bleed_rgb_from_mask(aligned, core, iters=28)
+    out = np.ones((out_res, out_res, 4), dtype=np.float32)
+    out[..., :3] = aligned_bled
+    out[..., 3] = np.where(core, 1.0, 0.0).astype(np.float32)
+    return out
+
+
+def _find_connected_head_verts(bm: bmesh.types.BMesh, z_neck_cut: float, head_rx_max: float, head_cx: float) -> set[int]:
+    """Flood-fill connected vertices above z_neck_cut starting from the crown apex (excludes isolated wolf-pelt spikes!)."""
+    bm.verts.ensure_lookup_table()
+    cands = [v for v in bm.verts if v.co.z >= z_neck_cut - 0.004 and abs(v.co.x - head_cx) <= head_rx_max + 0.03]
+    if not cands:
+        return set()
+    seed = max(cands, key=lambda v: v.co.z)
+    allowed = {v.index for v in cands}
+    visited = {seed.index}
+    st = [seed]
+    while st:
+        cur = st.pop()
+        for e in cur.link_edges:
+            nb = e.other_vert(cur)
+            if nb.index in allowed and nb.index not in visited:
+                visited.add(nb.index)
+                st.append(nb)
+    return visited
+
+
+def retopo_and_unwrap(high_obj: bpy.types.Object, name: str, target_body_tris: int = 9000,
+                      target_head_tris: int = 4000, head_cam: dict | None = None,
                       head_z_frac: float = 0.74, target_h: float = 1.90) -> bpy.types.Object:
+    """Two-zone watertight local high-density retopo + dual material slots:
+      - Slot 0 ({name}_PBR) : body (~9,000 tris), priority torso/beard UV
+      - Slot 1 ({name}_Head): head (~4,000 tris, extra-dense front face!), seamless unbroken front-hemisphere UV + clean back island!
+    """
     low = high_obj.copy()
     low.data = high_obj.data.copy()
     low.name = f"Body_{name}"
+    low.data.materials.clear()
     bpy.context.scene.collection.objects.link(low)
     bpy.ops.object.select_all(action="DESELECT")
     low.select_set(True)
     bpy.context.view_layer.objects.active = low
 
-    cur_tris = sum(len(p.vertices) - 2 for p in low.data.polygons)
-    if target_tris < cur_tris:
-        dec = low.modifiers.new("Decimate", "DECIMATE")
-        dec.ratio = target_tris / cur_tris
-        dec.use_collapse_triangulate = True
-        bpy.ops.object.modifier_apply(modifier=dec.name)
+    z_neck_cut = float(head_cam["z_neck_cut"]) if head_cam else (head_z_frac * target_h)
+    head_rx_max = float(head_cam["head_rx_max"]) if head_cam else 0.22
+    head_cx = float(head_cam["head_cx"]) if head_cam else 0.0
+    z_max = float(head_cam["z_max"]) if head_cam else target_h
+
+    # Identify connected head vertices on the high-poly mesh
+    bm = bmesh.new()
+    bm.from_mesh(low.data)
+    head_vi = _find_connected_head_verts(bm, z_neck_cut, head_rx_max, head_cx)
+    head_hi_tris = sum(1 for f in bm.faces if all(v.index in head_vi for v in f.verts))
+    tot_hi_tris = len(bm.faces)
+    bm.free()
+
+    # Pass 1: Decimate ONLY body (head vertices locked at weight 0!)
+    low.vertex_groups.clear()
+    vg_body = low.vertex_groups.new(name="_VG_Body")
+    body_ids = [v.index for v in low.data.vertices if v.index not in head_vi]
+    vg_body.add(body_ids, 1.0, "REPLACE")
+    if head_hi_tris < tot_hi_tris and tot_hi_tris > target_body_tris + head_hi_tris:
+        dec1 = low.modifiers.new("DecBody", "DECIMATE")
+        dec1.ratio = max(0.01, (head_hi_tris + target_body_tris) / float(tot_hi_tris))
+        dec1.vertex_group = vg_body.name
+        dec1.vertex_group_factor = 1.0
+        dec1.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=dec1.name)
+    low.vertex_groups.clear()
+
+    # Pass 2: Decimate ONLY head (body & seam locked at 0; front face protected with weight 0.25 vs back 1.0!)
+    bm = bmesh.new()
+    bm.from_mesh(low.data)
+    head_vi2 = _find_connected_head_verts(bm, z_neck_cut + 0.008, head_rx_max, head_cx)
+    # Lock the 1-ring touching non-head vertices so neck loop stays welded seamlessly
+    seam_vi = set()
+    bm.verts.ensure_lookup_table()
+    for vi in head_vi2:
+        v = bm.verts[vi]
+        if any(e.other_vert(v).index not in head_vi2 for e in v.link_edges):
+            seam_vi.add(vi)
+    head_cur_tris = sum(1 for f in bm.faces if any(v.index in head_vi2 for v in f.verts))
+    tot_cur_tris = len(bm.faces)
+    body_cur_tris = tot_cur_tris - head_cur_tris
+    head_cy = float(np.median([bm.verts[vi].co.y for vi in head_vi2])) if head_vi2 else 0.0
+    front_face_ids = [vi for vi in (head_vi2 - seam_vi) if bm.verts[vi].co.y < head_cy - 0.005]
+    back_head_ids = [vi for vi in (head_vi2 - seam_vi) if vi not in set(front_face_ids)]
+    bm.free()
+
+    vg_head = low.vertex_groups.new(name="_VG_Head")
+    if front_face_ids:
+        vg_head.add(front_face_ids, 0.25, "REPLACE")
+    if back_head_ids:
+        vg_head.add(back_head_ids, 1.0, "REPLACE")
+    if head_cur_tris > target_head_tris:
+        dec2 = low.modifiers.new("DecHead", "DECIMATE")
+        dec2.ratio = max(0.02, (body_cur_tris + target_head_tris) / float(tot_cur_tris))
+        dec2.vertex_group = vg_head.name
+        dec2.vertex_group_factor = 1.0
+        dec2.use_collapse_triangulate = True
+        bpy.ops.object.modifier_apply(modifier=dec2.name)
+    low.vertex_groups.clear()
 
     # Weld close vertices & keep largest connected manifold component so Bone Heat is rock-solid!
     bm = bmesh.new()
     bm.from_mesh(low.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0008)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0006)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.verts.ensure_lookup_table()
     seen = set()
@@ -434,80 +719,323 @@ def retopo_and_unwrap(high_obj: bpy.types.Object, name: str, target_tris: int = 
         drop = [v for c in comps[1:] for v in c]
         bmesh.ops.delete(bm, geom=drop, context="VERTS")
         print(f"  [Clean] Removed {len(drop)} stray tiny floating verts from {name}")
+
+    # Assign 2 material slots: 0 = Body, 1 = Head (with 2-pass majority smoothing for clean neck boundary!)
+    low.data.materials.append(bpy.data.materials.new(f"{name}_PBR_slot"))
+    low.data.materials.append(bpy.data.materials.new(f"{name}_Head_slot"))
+    head_vi_f = _find_connected_head_verts(bm, z_neck_cut, head_rx_max, head_cx)
+    for f in bm.faces:
+        in_h = sum(1 for v in f.verts if v.index in head_vi_f) >= 2 and f.calc_center_median().z >= z_neck_cut
+        f.material_index = 1 if in_h else 0
+    for _ in range(2):
+        flips = []
+        for f in bm.faces:
+            nbs = [nf.material_index for e in f.edges for nf in e.link_faces if nf != f]
+            if len(nbs) >= 2:
+                ones = sum(nbs)
+                if f.material_index == 0 and ones == len(nbs):
+                    flips.append((f, 1))
+                elif f.material_index == 1 and ones == 0:
+                    flips.append((f, 0))
+        for f, mi in flips:
+            f.material_index = mi
+
+    if not bm.loops.layers.uv:
+        bm.loops.layers.uv.new("UVMap")
+    uv_l = bm.loops.layers.uv.active
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.faces.index_update()
+    bm.verts.index_update()
+    bm.faces.ensure_lookup_table()
+    head_faces = [f for f in bm.faces if f.material_index == 1]
+    body_faces = [f for f in bm.faces if f.material_index == 0]
+
+    # --- Slot 1 (Head) UV: ONE unbroken seamless cylindrical-ortho front island + clean Smart UV back island! ---
+    if head_faces:
+        h_vs = {v for f in head_faces for v in f.verts}
+        h_cy = float(np.median([v.co.y for v in h_vs])) + 0.025  # slightly behind ear line so cheeks stay wide!
+        is_front: dict[int, bool] = {}
+        for f in head_faces:
+            c = f.calc_center_median()
+            is_front[f.index] = (f.normal.y < 0.22) and (c.y < h_cy + 0.045)
+        for _ in range(3):
+            upd = {}
+            for f in head_faces:
+                nbs = [is_front[nf.index] for e in f.edges for nf in e.link_faces if nf != f and nf.index in is_front]
+                if len(nbs) >= 2:
+                    t_cnt = sum(1 for x in nbs if x)
+                    if t_cnt > len(nbs) / 2:
+                        upd[f.index] = True
+                    elif t_cnt < len(nbs) / 2:
+                        upd[f.index] = False
+            is_front.update(upd)
+        # Keep only largest connected front component so stray nose/ear backside triangles join Back cleanly
+        front_set = {fi for fi, v in is_front.items() if v}
+        f_by_i = {f.index: f for f in head_faces}
+        seen_f = set()
+        f_comps = []
+        for fi in front_set:
+            if fi in seen_f:
+                continue
+            st = [f_by_i[fi]]; seen_f.add(fi); comp = []
+            while st:
+                cf = st.pop(); comp.append(cf)
+                for e in cf.edges:
+                    for nf in e.link_faces:
+                        if nf.index in front_set and nf.index not in seen_f:
+                            seen_f.add(nf.index); st.append(nf)
+            f_comps.append(comp)
+        if f_comps:
+            f_comps.sort(key=len, reverse=True)
+            front_keep = {f.index for f in f_comps[0]}
+        else:
+            front_keep = set()
+
+        # Assign raw continuous (u, v) to front island, blending toward planar X near crown apex (zero finial pinch!)
+        raw_uv: dict[int, tuple[float, float]] = {}
+        for f in head_faces:
+            if f.index not in front_keep:
+                continue
+            for lp in f.loops:
+                vi = lp.vert.index
+                if vi in raw_uv:
+                    continue
+                p = lp.vert.co
+                theta = atan2(p.x - head_cx, max(1e-4, -(p.y - h_cy)))
+                t_top = _smoothstep(z_max - 0.085, z_max, p.z)
+                u_val = (theta * 0.145) * (1.0 - t_top * 0.72) + (p.x - head_cx) * (t_top * 0.72)
+                raw_uv[vi] = (u_val, p.z)
+        if raw_uv:
+            u0 = min(v[0] for v in raw_uv.values()); u1 = max(v[0] for v in raw_uv.values())
+            v0 = min(v[1] for v in raw_uv.values()); v1 = max(v[1] for v in raw_uv.values())
+            du = max(u1 - u0, 1e-4); dv = max(v1 - v0, 1e-4)
+            # Fit inside [0.025..0.665] x [0.030..0.970] preserving aspect ratio gently
+            for f in head_faces:
+                if f.index in front_keep:
+                    for lp in f.loops:
+                        ru, rv = raw_uv[lp.vert.index]
+                        lp[uv_l].uv = (0.025 + ((ru - u0) / du) * 0.640, 0.030 + ((rv - v0) / dv) * 0.940)
+
+        back_head_indices = {f.index for f in head_faces if f.index not in front_keep}
+    else:
+        back_head_indices = set()
+
+    bm.to_mesh(low.data)
+    bm.free()
+
+    # Smart-project Head BACK faces only, then remap neatly into [0.705..0.975] x [0.030..0.970] (40px gutter!)
+    if back_head_indices:
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_mode(type="FACE")
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for p in low.data.polygons:
+            p.select = p.index in back_head_indices
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(68.0), island_margin=0.024)
+        bpy.ops.uv.pack_islands(rotate=True, margin=0.024)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        uv_data = low.data.uv_layers.active.data
+        for p in low.data.polygons:
+            if p.index in back_head_indices:
+                for li in p.loop_indices:
+                    u = uv_data[li].uv
+                    u.x = 0.705 + u.x * 0.270
+                    u.y = 0.030 + u.y * 0.940
+
+    # --- Slot 0 (Body) UV: clean Smart UV with wider margin + torso/beard priority density ---
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for p in low.data.polygons:
+        p.select = (p.material_index == 0)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(56.0), island_margin=0.004)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    bm = bmesh.new()
+    bm.from_mesh(low.data)
+    uv_l = bm.loops.layers.uv.active
+    visited = set()
+    for f in bm.faces:
+        if f.material_index != 0 or f.index in visited:
+            continue
+        st = [f]; island = []; visited.add(f.index)
+        while st:
+            cf = st.pop(); island.append(cf)
+            for e in cf.edges:
+                for nf in e.link_faces:
+                    if nf.material_index == 0 and nf.index not in visited:
+                        uc = {round(l[uv_l].uv.x, 4) for l in cf.loops if l.vert in e.verts}
+                        un = {round(l[uv_l].uv.x, 4) for l in nf.loops if l.vert in e.verts}
+                        if uc == un:
+                            visited.add(nf.index); st.append(nf)
+        centers = [cf.calc_center_median() for cf in island]
+        az = sum(c.z for c in centers) / len(centers)
+        ax = sum(abs(c.x) for c in centers) / len(centers)
+        sc = 1.0
+        if az > 0.68 * target_h and ax < 0.22:
+            sc = 1.85  # Extra resolution for ShenHeng's chest beard & HanShuo/Lu collar!
+        elif 0.48 * target_h < az <= 0.78 * target_h and ax < 0.30:
+            sc = 1.45
+        if sc != 1.0:
+            uvs = [l[uv_l].uv for cf in island for l in cf.loops]
+            cu = sum(u.x for u in uvs) / len(uvs)
+            cv = sum(u.y for u in uvs) / len(uvs)
+            for u in uvs:
+                u.x = cu + (u.x - cu) * sc
+                u.y = cv + (u.y - cv) * sc
     bm.to_mesh(low.data)
     bm.free()
 
     bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(58.0), island_margin=0.003)
+    bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=True, margin=0.004)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # Priority UV density: Face/Head 2.6x, Front & Back Torso 1.5x
-    bm = bmesh.new()
-    bm.from_mesh(low.data)
-    uv_l = bm.loops.layers.uv.active
-    if uv_l is not None:
-        visited = set()
-        for f in bm.faces:
-            if f.index in visited:
-                continue
-            st = [f]
-            island = []
-            visited.add(f.index)
-            while st:
-                cf = st.pop()
-                island.append(cf)
-                for e in cf.edges:
-                    for nf in e.link_faces:
-                        if nf.index not in visited:
-                            uc = {round(l[uv_l].uv.x, 4) for l in cf.loops if l.vert in e.verts}
-                            un = {round(l[uv_l].uv.x, 4) for l in nf.loops if l.vert in e.verts}
-                            if uc == un:
-                                visited.add(nf.index)
-                                st.append(nf)
-            centers = [cf.calc_center_median() for cf in island]
-            az = sum(c.z for c in centers) / len(centers)
-            ax = sum(abs(c.x) for c in centers) / len(centers)
-            sc = 1.0
-            if az > head_z_frac * target_h and ax < 0.24:
-                sc = 2.6
-            elif 0.48 * target_h < az <= head_z_frac * target_h and ax < 0.28:
-                sc = 1.5
-            if sc != 1.0:
-                uvs = [l[uv_l].uv for cf in island for l in cf.loops]
-                cu = sum(u.x for u in uvs) / len(uvs)
-                cv = sum(u.y for u in uvs) / len(uvs)
-                for u in uvs:
-                    u.x = cu + (u.x - cu) * sc
-                    u.y = cv + (u.y - cv) * sc
-        bm.to_mesh(low.data)
-    bm.free()
-
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(rotate=True, margin=0.003)
-    bpy.ops.object.mode_set(mode="OBJECT")
     for p in low.data.polygons:
         p.use_smooth = True
     low.data.validate(verbose=False)
     low.data.update()
-    print(f"  [Retopo] {low.name}: {len(low.data.polygons):,} tris, {len(low.data.vertices):,} verts")
+    n_body = sum(1 for p in low.data.polygons if p.material_index == 0)
+    n_head = sum(1 for p in low.data.polygons if p.material_index == 1)
+    print(f"  [Retopo] {low.name}: total={len(low.data.polygons):,} tris (body={n_body:,}, head={n_head:,}, back_head={len(back_head_indices):,}), verts={len(low.data.vertices):,}")
     return low
 
 
-def project_front_back_textures(
-    name: str,
-    high_obj: bpy.types.Object,
-    low_obj: bpy.types.Object,
-    ao_img: bpy.types.Image,
-    front_path: Path,
-    back_path: Path,
-    res: int = 2048,
-) -> tuple[bpy.types.Image, bpy.types.Image]:
-    """Dual orthographic BVH-visible projection using BOTH front.png and back.png!"""
-    pos_map = _bake_emit_field(low_obj, lambda nt: nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"], res, f"_pos_{name}")
-    nrm_map = _bake_emit_field(low_obj, lambda nt: nt.nodes.new("ShaderNodeNewGeometry").outputs["Normal"], res, f"_nrm_{name}")
+def _img_to_arr(img: bpy.types.Image) -> np.ndarray:
+    w, h = img.size[0], img.size[1]
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    return buf.reshape((h, w, 4)).copy()
 
+
+def bake_dual_slot_maps(high_obj: bpy.types.Object, low_obj: bpy.types.Object, name: str,
+                        body_res: int = 2048, body_nao_res: int = 1024, head_res: int = 1024) -> dict:
+    """Simultaneously bake Slot 0 (Body) and Slot 1 (Head) on the unified welded mesh so vertex normals
+    across the neck seam stay 100% identical and chin-to-chest AO is baked accurately."""
+    scene = bpy.context.scene
+    prev_hidden = {o: o.hide_render for o in scene.objects}
+    for o in scene.objects:
+        o.hide_render = o not in (high_obj, low_obj)
+
+    def _make_bake_mat(tag: str, emit_output: str | None = None):
+        m = bpy.data.materials.new(f"_bk_{name}_{tag}")
+        m.use_nodes = True
+        nt = m.node_tree
+        nt.nodes.clear()
+        out_n = nt.nodes.new("ShaderNodeOutputMaterial")
+        tex_n = nt.nodes.new("ShaderNodeTexImage")
+        tex_n.select = True
+        nt.nodes.active = tex_n
+        if emit_output is not None:
+            geo = nt.nodes.new("ShaderNodeNewGeometry")
+            em = nt.nodes.new("ShaderNodeEmission")
+            nt.links.new(geo.outputs[emit_output], em.inputs["Color"])
+            nt.links.new(em.outputs["Emission"], out_n.inputs["Surface"])
+        else:
+            bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+            nt.links.new(bsdf.outputs["BSDF"], out_n.inputs["Surface"])
+        return m, tex_n
+
+    def _set_pair(m_b, m_h):
+        low_obj.data.materials[0] = m_b
+        low_obj.data.materials[1] = m_h
+
+    mb_std, tb_std = _make_bake_mat("b_std")
+    mh_std, th_std = _make_bake_mat("h_std")
+    _set_pair(mb_std, mh_std)
+
+    b_nrm = _make_target_img(f"{name}_b_nrm", body_nao_res, is_float=False, non_color=True)
+    h_nrm = _make_target_img(f"{name}_h_nrm", head_res, is_float=False, non_color=True)
+    b_ao = _make_target_img(f"{name}_b_ao", body_nao_res, is_float=False, non_color=True)
+    h_ao = _make_target_img(f"{name}_h_ao", head_res, is_float=False, non_color=True)
+    b_pos = _make_target_img(f"{name}_b_pos", body_res, is_float=True, non_color=True)
+    h_pos = _make_target_img(f"{name}_h_pos", head_res, is_float=True, non_color=True)
+    b_wn = _make_target_img(f"{name}_b_wn", body_res, is_float=True, non_color=True)
+    h_wn = _make_target_img(f"{name}_h_wn", head_res, is_float=True, non_color=True)
+
+    # 1. Tangent-space Normal (selected-to-active)
+    _prep_cycles_bake(scene, samples=4)
+    tb_std.image = b_nrm
+    th_std.image = h_nrm
+    bpy.ops.object.select_all(action="DESELECT")
+    high_obj.select_set(True)
+    low_obj.select_set(True)
+    bpy.context.view_layer.objects.active = low_obj
+    scene.render.bake.use_selected_to_active = True
+    scene.render.bake.cage_extrusion = 0.040
+    scene.render.bake.max_ray_distance = 0.14
+    scene.render.bake.margin = 16
+    scene.render.bake.use_clear = True
+    bpy.ops.object.bake(type="NORMAL")
+    b_nrm.pack(); h_nrm.pack()
+
+    # 2. Ambient Occlusion (includes chin-to-chest & collar occlusion!)
+    high_obj.hide_render = True
+    _prep_cycles_bake(scene, samples=16)
+    tb_std.image = b_ao
+    th_std.image = h_ao
+    bpy.ops.object.select_all(action="DESELECT")
+    low_obj.select_set(True)
+    bpy.context.view_layer.objects.active = low_obj
+    scene.render.bake.use_selected_to_active = False
+    scene.render.bake.margin = 16
+    scene.render.bake.use_clear = True
+    bpy.ops.object.bake(type="AO")
+    b_ao.pack(); h_ao.pack()
+
+    # 3. World-space Position & Normal float32 emit fields (margin=0 so valid_uv NEVER bridges adjacent UV islands!)
+    _prep_cycles_bake(scene, samples=1)
+    scene.render.bake.margin = 0
+    mb_p, tb_p = _make_bake_mat("b_pos", "Position")
+    mh_p, th_p = _make_bake_mat("h_pos", "Position")
+    tb_p.image = b_pos; th_p.image = h_pos
+    _set_pair(mb_p, mh_p)
+    bpy.ops.object.bake(type="EMIT")
+
+    mb_n, tb_n = _make_bake_mat("b_wn", "Normal")
+    mh_n, th_n = _make_bake_mat("h_wn", "Normal")
+    tb_n.image = b_wn; th_n.image = h_wn
+    _set_pair(mb_n, mh_n)
+    bpy.ops.object.bake(type="EMIT")
+
+    res = {
+        "body_nrm": _img_to_arr(b_nrm),
+        "head_nrm": _img_to_arr(h_nrm),
+        "body_ao": _img_to_arr(b_ao)[..., 0],
+        "head_ao": _img_to_arr(h_ao)[..., 0],
+        "body_pos": _img_to_arr(b_pos),
+        "head_pos": _img_to_arr(h_pos),
+        "body_wn": _img_to_arr(b_wn),
+        "head_wn": _img_to_arr(h_wn),
+    }
+    for im in (b_nrm, h_nrm, b_ao, h_ao, b_pos, h_pos, b_wn, h_wn):
+        bpy.data.images.remove(im)
+    for o, h in prev_hidden.items():
+        if o.name in bpy.data.objects:
+            o.hide_render = h
+    return res
+
+
+def _project_slot(
+    pos_map: np.ndarray,
+    nrm_map: np.ndarray,
+    ao_2d: np.ndarray,
+    baked_nrm: np.ndarray,
+    f_arr: np.ndarray,
+    b_arr: np.ndarray,
+    hd_arr: np.ndarray | None,
+    head_cam: dict | None,
+    m_cx: float,
+    m_w: float,
+    z_max: float,
+    is_head_slot: bool,
+    name: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Project bicubic front/back + auto-aligned HD portrait into one material slot's UV maps."""
+    res = pos_map.shape[0]
     px, py, pz = pos_map[..., 0], pos_map[..., 1], pos_map[..., 2]
     nx, ny, nz = nrm_map[..., 0], nrm_map[..., 1], nrm_map[..., 2]
     nlen = np.sqrt(nx * nx + ny * ny + nz * nz)
@@ -515,93 +1043,188 @@ def project_front_back_textures(
     inv_n = 1.0 / np.maximum(nlen, 1e-6)
     nx, ny, nz = nx * inv_n, ny * inv_n, nz * inv_n
 
-    pts = np.array([v.co for v in high_obj.data.vertices], dtype=np.float32)
-    z_max = float(pts[:, 2].max())
-    x_min, x_max = float(pts[:, 0].min()), float(pts[:, 0].max())
-    m_cx = 0.5 * (x_min + x_max)
-    m_w = max(x_max - x_min, 1e-4)
+    def _fit_box(img_arr: np.ndarray):
+        ys, xs = np.where(img_arr[..., 3] > 0.5)
+        return 0.5 * (float(xs.min()) + float(xs.max())), max(float(xs.max() - xs.min()), 1.0), float(ys.min()), float(ys.max())
 
-    def _fit_box(img_arr: np.ndarray) -> tuple[float, float, float, float]:
-        fg = img_arr[..., 3] > 0.5
-        ys, xs = np.where(fg)
-        x0, x1 = float(xs.min()), float(xs.max())
-        y0, y1 = float(ys.min()), float(ys.max())
-        return 0.5 * (x0 + x1), max(x1 - x0, 1.0), y0, y1
-
-    f_arr = load_rgba_topdown(front_path, sharpen=0.35)
-    b_arr = load_rgba_topdown(back_path, sharpen=0.35)
     fcx, fw, fy0, fy1 = _fit_box(f_arr)
     bcx, bw, by0, by1 = _fit_box(b_arr)
 
-    # Front: character -X (right) -> viewer left (u < fcx), +X (left) -> viewer right (u > fcx)
+    # On Head slot, use the exact head-slice-aligned X/scale so helmet/crown/hairpin never drift!
+    if is_head_slot and head_cam is not None and "fcx_head" in head_cam:
+        fcx = float(head_cam["fcx_head"])
+        fw = float(head_cam["fw_head"])
+        # Mirror subtle head X-alignment onto back image as well (using upper head band)
+        bh_i, bw_i, _ = b_arr.shape
+        z_lo = 1.72 if name == "HanShuo" else (float(head_cam["z_neck_cut"]) + 0.04)
+        z_hi = z_max - 0.04
+        r_hi = int(np.clip(by1 - (z_lo / z_max) * (by1 - by0), 0, bh_i - 1))
+        r_lo = int(np.clip(by1 - (z_hi / z_max) * (by1 - by0), 0, bh_i - 1))
+        _, bxs = np.where(b_arr[r_lo:r_hi + 1, :, 3] > 0.5)
+        bxs = bxs[np.abs(bxs - bw_i * 0.5) < bw_i * 0.18]
+        if len(bxs) > 40:
+            bcx = 0.5 * (float(np.percentile(bxs, 1)) + float(np.percentile(bxs, 99)))
+            bw = bw * (fw / max(_fit_box(f_arr)[1], 1.0))
+
     uf = fcx + (px - m_cx) * (fw / m_w)
     vf = fy1 - (pz / z_max) * (fy1 - fy0)
-    # Back: character +X (left) -> viewer left (u < bcx), -X (right) -> viewer right (u > bcx)
     ub = bcx - (px - m_cx) * (bw / m_w)
     vb = by1 - (pz / z_max) * (by1 - by0)
 
-    sf = _sample_bilinear(f_arr, uf, vf)
-    sb = _sample_bilinear(b_arr, ub, vb)
+    sf = _sample_bicubic(f_arr, uf, vf)
+    sb = _sample_bicubic(b_arr, ub, vb)
+    af = (sf[..., 3] > 0.85).astype(np.float32)
+    ab = (sb[..., 3] > 0.85).astype(np.float32)
 
-    # Strict eroded interior alpha (>0.92) + reject grazing |ny|<=0.24 so narrow side strips get clean dilated interior colors!
-    af = (sf[..., 3] > 0.92).astype(np.float32)
-    ab = (sb[..., 3] > 0.92).astype(np.float32)
-
-    wf = np.power(np.clip(-ny - 0.18, 0.0, 1.0), 3.0) * af
-    wb = np.power(np.clip(ny - 0.18, 0.0, 1.0), 3.0) * ab
-
-    # Keep face strictly from front image
-    face_zone = (pz > 0.70 * z_max) & (pz < 0.94 * z_max) & (np.abs(px) < 0.18) & (ny < -0.15)
-    wf = np.where(face_zone, np.maximum(wf, af * 10.0), wf)
+    wf = np.power(np.clip(-ny - 0.14, 0.0, 1.0), 2.8) * af
+    wb = np.power(np.clip(ny - 0.14, 0.0, 1.0), 2.8) * ab
+    face_zone = (pz > 0.70 * z_max) & (pz < 0.99 * z_max) & (np.abs(px) < 0.24) & (ny < -0.10)
+    wf = np.where(face_zone, np.maximum(wf, af * 8.0), wf)
 
     w_sum = wf + wb
     has_hit = valid_uv & (w_sum > 1e-4)
-    rgb = np.zeros((res, res, 3), dtype=np.float32)
+    # Fallback for narrow sideways grazing triangles (|ny| <= 0.14): use pre-bled interior front/back RGB directly
+    # BEFORE any UV dilation so isolated side islands NEVER pull wrong colors across a UV gutter!
+    wf_fb = _smoothstep(0.18, -0.18, ny)
+    fallback_rgb = sf[..., :3] * wf_fb[..., None] + sb[..., :3] * (1.0 - wf_fb[..., None])
     rgb = np.where(
         has_hit[..., None],
         (sf[..., :3] * wf[..., None] + sb[..., :3] * wb[..., None]) / np.maximum(w_sum[..., None], 1e-6),
-        rgb,
+        fallback_rgb,
     )
+    # In-island-only dilation strictly confined to valid_uv (never crosses UV seam gutters!)
+    rgb = _bleed_rgb_from_mask(rgb, has_hit, iters=18, restrict_to=valid_uv)
 
-    # First dilate cleanly inside UV space (28 passes covers grazing side strips of limbs/boots/hair & UV gutters!)
-    rgb = _bleed_rgb_from_mask(rgb, has_hit, iters=28)
+    # Overlay auto-aligned 1024x1024 HD front portrait!
+    hd_blend = np.zeros((res, res), dtype=np.float32)
+    if hd_arr is not None and head_cam is not None:
+        hres = hd_arr.shape[0]
+        hcx = float(head_cam["head_cx"])
+        hcz = float(head_cam["head_cz"])
+        hscale = float(head_cam["ortho_scale"])
+        hd_z_min = float(head_cam["hd_z_min"])
+        uh = (0.5 + (px - hcx) / hscale) * (hres - 1.0)
+        vh = (0.5 - (pz - hcz) / hscale) * (hres - 1.0)
+        shd = _sample_bicubic(hd_arr, uh, vh)
+        in_box = (uh >= 2) & (uh <= hres - 3) & (vh >= 2) & (vh <= hres - 3)
+        ahd = np.clip(shd[..., 3], 0.0, 1.0) * in_box.astype(np.float32)
+        if is_head_slot:
+            # Smooth transition across ear/temple profile into crisp back projection
+            w_front = _smoothstep(-0.08, -0.34, ny)
+            hd_blend = w_front * ahd
+            rgb = rgb * (1.0 - hd_blend[..., None]) + shd[..., :3] * hd_blend[..., None]
+        else:
+            # Seamless carry-over onto upper collar / ShenHeng's chest beard right below z_neck_cut!
+            w_z = _smoothstep(hd_z_min, hd_z_min + 0.08, pz)
+            w_x = _smoothstep(0.32, 0.22, np.abs(px - hcx))
+            w_front = _smoothstep(-0.18, -0.45, ny)
+            hd_blend = w_z * w_x * w_front * ahd * 0.92
+            rgb = rgb * (1.0 - hd_blend[..., None]) + shd[..., :3] * hd_blend[..., None]
 
-    # AO cavity accent
-    ao_w, ao_h = ao_img.size
-    ao_buf = np.empty(ao_w * ao_h * 4, dtype=np.float32)
-    ao_img.pixels.foreach_get(ao_buf)
-    ao_small = ao_buf.reshape((ao_h, ao_w, 4))[..., 0]
-    ao = np.repeat(np.repeat(ao_small, res // ao_w, axis=0), res // ao_w, axis=1) if ao_w != res else ao_small
+    # LuQingheng: keep hanging side hair locks outside her cheek oval & rear hair islands pure crisp raven-black
+    # (prevents cheek-skin outward bleed / tiny white edge slivers onto thin side-lock tips & lock undersides!)
+    if is_head_slot and name == "LuQingheng" and head_cam is not None:
+        hcx = float(head_cam["head_cx"])
+        dx_f = (px - hcx) / 0.056
+        dz_f = (pz - 1.568) / 0.092
+        outside_face_oval = (dx_f * dx_f + dz_f * dz_f) > 1.02
+        in_lock_band = outside_face_oval & (np.abs(px - hcx) > 0.056) & (pz >= 1.44) & (pz <= 1.66)
+        rl, gl, bl = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+        lum_l = 0.299 * rl + 0.587 * gl + 0.114 * bl
+        sat_l = np.maximum(np.maximum(rl, gl), bl) - np.minimum(np.minimum(rl, gl), bl)
+        is_peach = (rl > gl) & (gl > bl) & ((rl - bl) > 0.05) & (rl > 0.26)
+        is_white_sliver = (lum_l > 0.68) & (sat_l < 0.14)
+        # Keep her front ear lobe? The hanging lock covers the outer ear strip; keep nape (|x|<0.052, z<1.54) untouched!
+        fix_lock = valid_uv & in_lock_band & (is_peach | is_white_sliver)
+        strand_v = 0.13 + 0.035 * np.sin((px * 260.0) + (pz * 40.0))
+        hair_col = np.stack([strand_v * 0.96, strand_v * 0.92, strand_v * 1.04], axis=-1)
+        rgb = np.where(fix_lock[..., None], hair_col, rgb)
 
-    rgb = np.clip((rgb - 0.5) * 1.06 + 0.5, 0.0, 1.0)
+    # Proper bilinear AO upscale (fixes previous blocky np.repeat!)
+    ao = _resize_bilinear_2d(ao_2d, res, res)
+    rgb = np.clip((rgb - 0.5) * 1.04 + 0.5, 0.0, 1.0)
 
-    # Smart PBR MetallicSmoothness synthesis
+    # Material classification (skin vs gold vs iron vs hair/cloth)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     luma = 0.299 * r + 0.587 * g + 0.114 * b
     sat = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+
+    is_skin = (
+        face_zone
+        & (r > g) & (g > b)
+        & ((r - b) > 0.08)
+        & (luma > 0.28) & (luma < 0.88)
+        & (sat < 0.56)
+    ).astype(np.float32)
+    is_skin = _box_blur_2d(is_skin, 2) if is_head_slot else is_skin
+
     is_gold = np.clip((r - b - 0.16) * 5.0, 0.0, 1.0) * np.clip((g - b - 0.07) * 5.0, 0.0, 1.0) * np.clip((luma - 0.34) * 4.0, 0.0, 1.0)
-    is_gold = np.where(face_zone, 0.0, is_gold)
-    is_iron = np.clip((0.12 - sat) * 10.0, 0.0, 1.0) * np.clip((luma - 0.14) * 8.0, 0.0, 1.0) * np.clip((0.46 - luma) * 8.0, 0.0, 1.0)
-    # Exclude HanShuo's bright white wolf fur & LuQingheng's cream sleeves from iron
+    is_gold *= (1.0 - np.clip(is_skin * 2.0, 0.0, 1.0))
+    is_iron = np.clip((0.12 - sat) * 10.0, 0.0, 1.0) * np.clip((luma - 0.15) * 8.0, 0.0, 1.0) * np.clip((0.46 - luma) * 8.0, 0.0, 1.0)
     is_iron = np.where(luma > 0.52, 0.0, is_iron)
-    is_iron = np.where(face_zone, 0.0, is_iron)
+    is_iron *= (1.0 - np.clip(is_skin * 2.0, 0.0, 1.0))
+    # Dark hair/beard is non-metallic
+    is_dark_hair = (luma < 0.18).astype(np.float32)
+    is_iron *= (1.0 - is_dark_hair)
 
-    metallic = np.clip(is_gold * 0.84 + is_iron * 0.56, 0.0, 0.88)
+    metallic = np.clip(is_gold * 0.86 + is_iron * 0.58, 0.0, 0.88)
     roughness = np.clip(0.76 - is_gold * 0.50 - is_iron * 0.34, 0.22, 0.84)
-    roughness = np.where(face_zone, np.minimum(roughness, 0.54), roughness)
-    smoothness = np.clip(1.0 - roughness, 0.08, 0.86)
+    roughness = roughness * (1.0 - is_skin) + 0.60 * is_skin
+    if is_head_slot:
+        roughness = np.where(is_dark_hair > 0.5, 0.50, roughness)
+        # Subtle glossy corneal specular sparkle ONLY on dark irises adjacent to bright sclera!
+        is_sclera = (face_zone & (luma > 0.72) & (sat < 0.15) & (pz > (head_cam["z_neck_cut"] + 0.12) if head_cam else True))
+        near_sclera = _dilate_mask(is_sclera, 4)
+        is_iris = near_sclera & (~is_sclera) & (luma < 0.36) & (np.abs(px) < 0.10) & (pz < z_max - 0.08)
+        roughness = np.where(is_iris, 0.16, roughness)
 
-    base_rgb = np.clip(rgb * (0.80 + 0.20 * ao[..., None]), 0.0, 1.0)
+    smoothness = np.clip(1.0 - roughness, 0.08, 0.88)
+    ao_weight = (0.10 * is_skin + 0.18 * (1.0 - is_skin)) if is_head_slot else 0.18
+    base_rgb = np.clip(rgb * ((1.0 - ao_weight) + ao_weight * ao)[..., None], 0.0, 1.0)
+
     b_out = np.ones((res, res, 4), dtype=np.float32)
     b_out[..., :3] = base_rgb
+    # Short gutter-only dilation (strictly <= half island margin, never bridges neighbor UV islands!)
+    gutter_iters = 5 if is_head_slot else 4
+    b_out[..., :3] = _bleed_rgb_from_mask(b_out[..., :3], valid_uv, iters=gutter_iters)
 
-    step = res // ao_w
-    m_ds = metallic[::step, ::step]
-    s_ds = smoothness[::step, ::step]
+    # Polish tangent-space Normal map on Head slot: smooth lumpy Hunyuan3D skin & add crisp HD micro-normal!
+    nrm_out = baked_nrm.copy()
+    if is_head_slot:
+        nres = nrm_out.shape[0]
+        tnx = nrm_out[..., 0] * 2.0 - 1.0
+        tny = nrm_out[..., 1] * 2.0 - 1.0
+        tnz = nrm_out[..., 2] * 2.0 - 1.0
+        sk_n = _resize_bilinear_2d(is_skin, nres, nres)
+        # Soften harsh low-frequency AI-mesh bumps on cheeks/nose while preserving helmet/crown relief 100%!
+        damp = 1.0 - sk_n * 0.58
+        tnx *= damp
+        tny *= damp
+        # Add crisp high-frequency Sobel micro-normal from the upright seamless front island (u < 0.67)
+        lum_n = _resize_bilinear_2d(luma, nres, nres)
+        hfb = _resize_bilinear_2d(hd_blend, nres, nres)
+        u_grid = np.linspace(0.0, 1.0, nres, dtype=np.float32)[None, :]
+        front_uv = _smoothstep(0.675, 0.645, u_grid)
+        hi_pass = lum_n - _box_blur_2d(lum_n, 4)
+        dx = np.roll(hi_pass, -1, axis=1) - np.roll(hi_pass, 1, axis=1)
+        dy = np.roll(hi_pass, -1, axis=0) - np.roll(hi_pass, 1, axis=0)
+        strength = (0.55 * sk_n + 1.85 * (1.0 - sk_n)) * hfb * front_uv
+        tnx -= dx * strength
+        tny -= dy * strength
+        ln = np.sqrt(tnx * tnx + tny * tny + np.maximum(tnz, 0.15) ** 2) + 1e-6
+        nrm_out[..., 0] = (tnx / ln) * 0.5 + 0.5
+        nrm_out[..., 1] = (tny / ln) * 0.5 + 0.5
+        nrm_out[..., 2] = (np.maximum(tnz, 0.15) / ln) * 0.5 + 0.5
+        nrm_out[..., 3] = 1.0
+
+    ms_res = baked_nrm.shape[0]
+    m_ds = _resize_bilinear_2d(metallic, ms_res, ms_res)
+    s_ds = _resize_bilinear_2d(smoothness, ms_res, ms_res)
     ms_out = np.stack([m_ds, m_ds, m_ds, s_ds], axis=-1).astype(np.float32)
-    print(f"  [Tex] {name}: hit={has_hit.mean():.2%}, base_mean={np.round(base_rgb.mean(axis=(0, 1)), 3)}, smooth_mean={s_ds.mean():.3f}")
-    assert float(base_rgb.max()) > 0.25, f"Projected BaseColor for {name} is black!"
-    return b_out, ms_out
+    tag = "Head" if is_head_slot else "Body"
+    print(f"  [Tex:{tag}] {name}: res={res}, hit={has_hit.mean():.2%}, hd_cov={(hd_blend > 0.2).mean():.2%}, base_mean={np.round(b_out[..., :3].mean(axis=(0, 1)), 3)}")
+    assert float(b_out[..., :3].max()) > 0.25, f"Projected {tag} BaseColor for {name} is black!"
+    return b_out, ms_out, nrm_out
 
 
 # ---------------------------------------------------------------------------
@@ -1689,44 +2312,85 @@ def bake_retargeted_animations(rig: bpy.types.Object, lm: dict) -> tuple[int, in
 # ---------------------------------------------------------------------------
 # 7. Process Single General & Export Clean FBX + Unity Textures
 # ---------------------------------------------------------------------------
-def build_general(name: str, skip_preview: bool = False) -> Path:
+def build_general(name: str, skip_preview: bool = False, skip_anim: bool = False) -> Path:
     cfg = CHAR_PROFILES[name]
     gwork = WORK_DIR / name
     glb_path = gwork / f"{name}_hy3d_tpose.glb"
     front_p = gwork / f"{name}_front.png"
     back_p = gwork / f"{name}_back.png"
+    cam_p = gwork / f"{name}_head_cam.json"
+    hd_p = gwork / f"{name}_head_hd.png"
+    if not hd_p.exists():
+        hd_p = gwork / f"{name}_head_hd.jpg"
+    ref_rgba_p = gwork / f"{name}_head_ref_rgba.png"
     assert glb_path.exists() and front_p.exists() and back_p.exists(), f"Missing inputs in {gwork}"
+    head_cam = json.loads(cam_p.read_text(encoding="utf-8")) if cam_p.exists() else None
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    print(f"\n=== Building Production Modular General: {name} ===")
+    print(f"\n=== Building Production Modular General (Dual-Slot HD Head): {name} ===")
 
     high = load_and_normalize_hy3d(glb_path, name, cfg["height"])
     pts_hi = np.array([v.co for v in high.data.vertices], dtype=np.float64)
     lm = measure_landmarks(pts_hi, cfg)
 
-    body = retopo_and_unwrap(high, name, target_tris=10800, head_z_frac=cfg["z_neck"], target_h=cfg["height"])
-    nrm_img, ao_img = bake_normal_ao_clean(high, body, name, res=1024)
-    base_rgba, ms_rgba = project_front_back_textures(name, high, body, ao_img, front_p, back_p, res=2048)
+    body = retopo_and_unwrap(high, name, target_body_tris=9000, target_head_tris=4000,
+                             head_cam=head_cam, head_z_frac=cfg["z_neck"], target_h=cfg["height"])
+
+    baked = bake_dual_slot_maps(high, body, name, body_res=2048, body_nao_res=1024, head_res=1024)
+    f_arr = load_rgba_topdown(front_p, sharpen=0.30)
+    b_arr = load_rgba_topdown(back_p, sharpen=0.30)
+    hd_arr = _align_and_color_match_hd(hd_p, ref_rgba_p, name, out_res=1024)
+
+    z_max = float(pts_hi[:, 2].max())
+    m_cx = 0.5 * (float(pts_hi[:, 0].min()) + float(pts_hi[:, 0].max()))
+    m_w = max(float(pts_hi[:, 0].max() - pts_hi[:, 0].min()), 1e-4)
+
+    base_rgba, ms_rgba, nrm_rgba = _project_slot(
+        baked["body_pos"], baked["body_wn"], baked["body_ao"], baked["body_nrm"],
+        f_arr, b_arr, hd_arr, head_cam, m_cx, m_w, z_max, is_head_slot=False, name=name,
+    )
+    h_base_rgba, h_ms_rgba, h_nrm_rgba = _project_slot(
+        baked["head_pos"], baked["head_wn"], baked["head_ao"], baked["head_nrm"],
+        f_arr, b_arr, hd_arr, head_cam, m_cx, m_w, z_max, is_head_slot=True, name=name,
+    )
 
     out_dir = OUT_GEN / name
     tex_dir = out_dir / "Textures"
     tex_dir.mkdir(parents=True, exist_ok=True)
     _save_png(tex_dir / f"{name}_BaseColor_2048.png", base_rgba, non_color=False)
     _save_png(tex_dir / f"{name}_MetallicSmoothness_1024.png", ms_rgba, non_color=True)
-    _save_bpy_img(nrm_img, tex_dir / f"{name}_Normal_1024.png", non_color=True)
-    _save_bpy_img(ao_img, tex_dir / f"{name}_AO_1024.png", non_color=True)
+    _save_png(tex_dir / f"{name}_Normal_1024.png", nrm_rgba, non_color=True)
+    _save_png(tex_dir / f"{name}_AO_1024.png", np.stack([baked["body_ao"]]*3 + [np.ones_like(baked["body_ao"])], axis=-1), non_color=True)
+
+    _save_png(tex_dir / f"{name}_Head_BaseColor_1024.png", h_base_rgba, non_color=False)
+    _save_png(tex_dir / f"{name}_Head_MetallicSmoothness_1024.png", h_ms_rgba, non_color=True)
+    _save_png(tex_dir / f"{name}_Head_Normal_1024.png", h_nrm_rgba, non_color=True)
+    _save_png(tex_dir / f"{name}_Head_AO_1024.png", np.stack([baked["head_ao"]]*3 + [np.ones_like(baked["head_ao"])], axis=-1), non_color=True)
 
     # Remove high-poly now that baking is complete
     bpy.data.objects.remove(high, do_unlink=True)
 
     body_mat = _get_mat(f"{name}_PBR", (1, 1, 1), tex_dir / f"{name}_BaseColor_2048.png", tex_dir / f"{name}_Normal_1024.png", roughness=0.58)
-    body.data.materials.clear()
-    body.data.materials.append(body_mat)
+    head_mat = _get_mat(f"{name}_Head", (1, 1, 1), tex_dir / f"{name}_Head_BaseColor_1024.png", tex_dir / f"{name}_Head_Normal_1024.png", roughness=0.56)
+    body.data.materials[0] = body_mat
+    body.data.materials[1] = head_mat
 
     rig, core_deform, sec_deform = build_humanoid_rig(name, lm)
     skin_body_cleanly(body, rig, lm, core_deform, sec_deform)
     mod_objs = build_modular_attachments(name, rig, lm)
-    n_clips, n_frames = bake_retargeted_animations(rig, lm)
+    if skip_anim:
+        rig.animation_data_create()
+        act = bpy.data.actions.new(f"{name}_Rest")
+        rig.animation_data.action = act
+        bpy.context.scene.frame_start = 1
+        bpy.context.scene.frame_end = 1
+        for pb in rig.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = (1, 0, 0, 0)
+            pb.keyframe_insert("rotation_quaternion", frame=1)
+        n_clips, n_frames = 1, 1
+    else:
+        n_clips, n_frames = bake_retargeted_animations(rig, lm)
 
     # Select ONLY rig + body + modular meshes for clean FBX export (matches SKILL.md: axis_forward=Z, axis_up=Y)
     bpy.ops.object.select_all(action="DESELECT")
@@ -1762,6 +2426,8 @@ def build_general(name: str, skip_preview: bool = False) -> Path:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--only", choices=["HanShuo", "ShenHeng", "LuQingheng"], default=None)
+    p.add_argument("--skip-anim", action="store_true", help="Skip legacy procedural animation bake (when chaining retarget_generals_mocap.py)")
+    p.add_argument("--update-backup", action="store_true", help="Refresh *_v2_backup.fbx (archiving old once to *_v2_prehead_backup.fbx)")
     args = p.parse_args()
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1769,7 +2435,16 @@ def main() -> None:
 
     targets = [args.only] if args.only else ["HanShuo", "ShenHeng", "LuQingheng"]
     for name in targets:
-        build_general(name)
+        fbx = build_general(name, skip_anim=args.skip_anim)
+        if args.update_backup:
+            gwork = WORK_DIR / name
+            bk = gwork / f"{name}_v2_backup.fbx"
+            arch = gwork / f"{name}_v2_prehead_backup.fbx"
+            if bk.exists() and not arch.exists():
+                shutil.copy2(bk, arch)
+                print(f"[Archive] Saved previous V2 backup -> {arch.name}")
+            shutil.copy2(fbx, bk)
+            print(f"[Backup] Updated {bk.name} with new dual-slot HD-head geometry!")
     print("\n[Done] All V2 production modular generals exported cleanly!")
 
 

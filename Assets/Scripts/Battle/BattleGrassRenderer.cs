@@ -13,9 +13,9 @@ namespace RiverMarch.Battle
     {
         [SerializeField] private Mesh grassMesh;
         [SerializeField] private Material grassMaterial;
-        [SerializeField] private int targetInstances = 11500;
-        [SerializeField] private float scatterHalfX = 48f;
-        [SerializeField] private float scatterHalfZ = 42f;
+        [SerializeField] private int targetInstances = 34000;
+        [SerializeField] private float scatterHalfX = 148f;
+        [SerializeField] private float scatterHalfZ = 148f;
         [SerializeField] private bool creeksideOnly;
         [Range(0.15f, 1f)]
         [SerializeField] private float densityScale = 1f;
@@ -62,7 +62,12 @@ namespace RiverMarch.Battle
             for (int i = 0; i < attempts && list.Count < targetInstances; i++)
             {
                 float x = ((float)rng.NextDouble() * 2f - 1f) * scatterHalfX;
-                float z = ((float)rng.NextDouble() * 2f - 1f) * (creeksideOnly ? 18f : scatterHalfZ);
+                float z = ((float)rng.NextDouble() * 2f - 1f) * (creeksideOnly ? 26f : scatterHalfZ);
+                if (!creeksideOnly && !BattleTerrainHeight.HasRiverAndBridge)
+                {
+                    float edge = Mathf.Max(Mathf.Abs(x) / Mathf.Max(1f, scatterHalfX), Mathf.Abs(z) / Mathf.Max(1f, scatterHalfZ));
+                    if (edge > 0.68f && rng.NextDouble() < (edge - 0.68f) / 0.32f) continue;
+                }
                 if (creeksideOnly)
                 {
                     if (Mathf.Abs(x) < BattleTerrainHeight.BridgeHalfWidth + 1.0f) continue;
@@ -78,26 +83,32 @@ namespace RiverMarch.Battle
                     continue;
                 }
 
-                // Keep central dirt road clear (allow sparse tufts right along shoulder edges!)
-                float roadDist = BattleTerrainHeight.SampleRoadDistance(x, z);
-                if (roadDist < 4.1f + (float)rng.NextDouble() * 1.4f) continue;
+                if (BattleTerrainHeight.HasRiverAndBridge)
+                {
+                    float roadDist = BattleTerrainHeight.SampleRoadDistance(x, z);
+                    if (roadDist < 4.1f + (float)rng.NextDouble() * 1.4f) continue;
+                }
+                else if (BattleTerrainHeight.ActiveField == RiverMarch.Campaign.BattleFieldKind.Siege)
+                {
+                    if (Mathf.Abs(z) < 6f || (Mathf.Abs(x) < 26f && z > -20f && z < 36f)) continue;
+                }
 
                 // Keep creek water & damp shoreline mud mostly clear (reeds along edges allowed)
                 float h = BattleTerrainHeight.SampleGroundHeight(x, z);
-                if (h < BattleTerrainHeight.WaterLevel + 0.18f) continue;
+                if (BattleTerrainHeight.HasRiverAndBridge && h < BattleTerrainHeight.WaterLevel + 0.18f) continue;
 
                 // Keep steep rocky cliffs grass-free
                 Vector3 n = BattleTerrainHeight.SampleNormal(x, z);
-                if (n.y < 0.80f) continue;
+                if (n.y < 0.78f) continue;
 
-                // Slight clumping via Perlin noise so grass feels wild and organic, not like a manicured golf course
-                float clump = Mathf.PerlinNoise(x * 0.19f + 7.2f, z * 0.19f + 19.8f);
-                if (clump < 0.28f) continue;
+                // Soft continuous Ghibli meadow coverage (no sparse bare-dirt hair-plug gaps!)
+                float clump = Mathf.PerlinNoise(x * 0.14f + 7.2f, z * 0.14f + 19.8f);
+                if (clump < 0.12f) continue;
 
                 // Taller lush tufts near the creek bank!
-                float bankBoost = h < BattleTerrainHeight.WaterLevel + 0.95f ? 1.55f : 1.0f;
-                float sy = (0.68f + (float)rng.NextDouble() * 0.88f) * bankBoost * (0.75f + clump * 0.45f);
-                float sxz = 0.78f + (float)rng.NextDouble() * 0.82f;
+                float bankBoost = h < BattleTerrainHeight.WaterLevel + 0.95f ? 1.45f : 1.0f;
+                float sy = (0.78f + (float)rng.NextDouble() * 0.85f) * bankBoost * (0.82f + clump * 0.42f);
+                float sxz = 1.35f + (float)rng.NextDouble() * 1.25f;
                 float yaw = (float)rng.NextDouble() * 360f;
 
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, Vector3.Lerp(Vector3.up, n, 0.35f)) * Quaternion.Euler(0f, yaw, 0f);

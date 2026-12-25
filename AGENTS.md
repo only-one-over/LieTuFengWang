@@ -4,6 +4,9 @@
 
 ## 技能
 
+- 轻量协作。单一任务直接执行。跨系统玩法、设计验收或性能对比读 [studio-workflow](.agents/skills/studio-workflow/SKILL.md)。需要 Blender 建模、资产复用或渲染对照时读 [blender-production](.agents/skills/blender-production/SKILL.md)。角色按需选用，默认不派生会话、不创建例行文档。
+- 新增风格化三国资产遵循 [美术规范](.agents/skills/blender-production/references/style.md)。既有写实资产和场景保持现状。离线样件输出到 Artifacts/Studio，不自动发布到 Assets。
+
 - 跨模块或不确定时查 [.agents/skills/router/SKILL.md](.agents/skills/router/SKILL.md)。明确任务直接读对应专项，按需加载。
 - 修改游戏内容前读 [rivermarch-unity](.agents/skills/rivermarch-unity/SKILL.md)。通用技能中的引擎版本、包和路径以 ProjectSettings/ProjectVersion.txt、Packages/packages-lock.json 和本仓库实际代码为准。技能存在不代表 MCP 已连接。
 - 项目技能统一放在 .agents/skills/<小写短横线名称>/SKILL.md，目录名与 name 一致。description 写清触发条件。案例放 references，辅助脚本放 scripts。新技能同步更新 router 表，检查名称、引用和重复职责。跨项目通用能力放用户技能目录，避免在项目复制插件缓存。

@@ -39,6 +39,22 @@ namespace RiverMarch.Tests
             }
         }
 
+        [TestCase(-1f)]
+        [TestCase(1f)]
+        public void BridgeApproach_UsesSeparateLanesAndExitsPastTheRails(float side)
+        {
+            float middle = BattleTerrainHeight.BridgeCenterZ;
+            var approach = new Vector3(6f, 0f, middle + side * 12f);
+            var goal = new Vector3(0f, 0f, middle - side * 14f);
+            var left = BattleTerrainHeight.BridgeWaypoint(approach, goal, -2f);
+            var right = BattleTerrainHeight.BridgeWaypoint(approach, goal, 2f);
+            Assert.Greater((left.z - middle) * side, BattleTerrainHeight.BridgeHalfLength);
+            Assert.Less(left.x, right.x);
+            var exit = BattleTerrainHeight.BridgeWaypoint(new Vector3(0f, 0f, middle), goal, 2f);
+            Assert.Less((exit.z - middle) * side, -BattleTerrainHeight.BridgeHalfLength);
+            Assert.Less(Mathf.Abs(exit.x), BattleTerrainHeight.BridgeHalfWidth);
+        }
+
         [UnityTest]
         public IEnumerator BattleScene_CombatLoop_Parry_Volley_Boss_And_Defeat()
         {
@@ -140,7 +156,7 @@ namespace RiverMarch.Tests
                 yield return null;
                 hud.TriggerSimulatedAttack(1.0f);
                 // Capture right inside the blazing active twin-crescent slash arc & sweep hit-stop
-                yield return WaitScaledSeconds(0.24f, 2.5f);
+                yield return WaitScaledSeconds(0.34f, 2.5f);
             }
             CaptureLiveFrame(Camera.main, hud, "verify_playmode_combat.png");
 
@@ -224,6 +240,12 @@ namespace RiverMarch.Tests
             mainCam.fieldOfView = savedFov;
             mainCam.transform.SetPositionAndRotation(savedPos, savedRot);
 
+            // Give both ranks time to reach the bridge. The spawn-frame stress shot cannot show congestion.
+            hero.ResetForBattle(new Vector3(0f, BattleTerrainHeight.SampleHeight(0f, -6f), -6f), resetKills: false);
+            hud.SetSimulatedInput(true, Vector2.zero, true);
+            yield return WaitScaledSeconds(3.2f, 6f);
+            CaptureLiveFrame(mainCam, hud, "verify_playmode_bridge_clash.png");
+
             // 7. Test real Defeat state at 0 HP
             hud.SetSimulatedInput(false, Vector2.zero, false);
             yield return null;
@@ -235,6 +257,37 @@ namespace RiverMarch.Tests
 
             Assert.AreEqual(1f, Time.timeScale, 0.01f, "Time.timeScale must be 1 on defeat.");
             Assert.IsEmpty(_errors, "Console errors/exceptions occurred during Play Mode test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator AudioThrottle_And_LocalHitStop_KeepGlobalTimeScaleUntouched()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("MobileBattleSlice", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            BattleVerticalSlice slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
+            Assert.IsNotNull(slice);
+            var mgr = slice.Audio.Manager;
+            Assert.AreEqual(3, mgr.MaxAiConcurrentVoices, "AI SFX concurrency cap must be 3.");
+            Assert.AreEqual(10f, mgr.AiMaxHearingDistance, 0.01f, "AI SFX max hearing radius must be 10m.");
+            Assert.AreEqual(0.08f, mgr.AiMinIntervalSeconds, 0.001f, "AI SFX min trigger interval must be 0.08s.");
+
+            // Flood 30 simultaneous AI clashes near camera; hard cap must stay <= 3 and throttle most
+            Vector3 nearCam = Camera.main != null ? Camera.main.transform.position + Camera.main.transform.forward * 3f : Vector3.zero;
+            int throttledBefore = mgr.ThrottledPlayCount;
+            for (int i = 0; i < 30; i++)
+            {
+                slice.Audio.PlayBackgroundClashAt(nearCam);
+            }
+            Assert.LessOrEqual(mgr.ActiveAiVoices, 3, "At most 3 AI SFX voices may play concurrently.");
+            Assert.GreaterOrEqual(mgr.ThrottledPlayCount - throttledBefore, 25, "Flood of 30 AI SFX in one frame must be throttled.");
+
+            // Local hit-stop must NOT alter global Time.timeScale
+            slice.Hero.TriggerLocalHitStop(0.055f);
+            Assert.AreEqual(1f, Time.timeScale, 0.001f, "Local hit-stop must never modify global Time.timeScale.");
+            Assert.IsEmpty(_errors, "Console errors/exceptions occurred:\n" + string.Join("\n---\n", _errors));
         }
 
         private static IEnumerator WaitScaledSeconds(float scaledDuration, float maxRealtime)

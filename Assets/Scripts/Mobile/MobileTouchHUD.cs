@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RiverMarch.Battle;
+using RiverMarch.Campaign;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -41,14 +42,26 @@ namespace RiverMarch.Mobile
         public event Action OnNextWave;
         public event Action OnRestartBattle;
         public event Action OnToggleMute;
+        public event Action OnOpenAudioSettings;
+        public event Action OnRetreatPressed;
+        public event Action OnReturnToCampaign;
+        public event Action OnToggleOverview;
+        public event Action OnCycleGroup;
+        public event Action OnCycleFormation;
+        public event Action OnRallyPressed;
+        public event Action OnToggleSiegeFocus;
+        public event Action OnToggleMount;
 
         public Canvas HudCanvas => _canvas;
+        public RectTransform SafeArea => _safeRt;
         public RectTransform WorldOverlayLayer => _worldOverlayLayer;
         public Font UiFont => _uiFont;
         public Sprite WhiteSprite => _whiteSprite;
-        public bool IsOverlayOpen => _victoryPanel != null && _victoryPanel.activeSelf;
+        public bool ExternalOverlayOpen { get; set; }
+        public bool IsOverlayOpen => (_victoryPanel != null && _victoryPanel.activeSelf) || ExternalOverlayOpen;
 
         private Canvas _canvas;
+        private RectTransform _safeRt;
         private RectTransform _worldOverlayLayer;
         private Font _uiFont;
 
@@ -56,6 +69,12 @@ namespace RiverMarch.Mobile
         private RectTransform _joyKnob;
         private RectTransform _atkBtnRt;
         private Image _atkBtnImg;
+        private Image _chargeRing;
+        private int _displayedKills = -1;
+        private string _bossName;
+        private static readonly Color Lacquer = new(0.078f, 0.068f, 0.060f, 0.86f);
+        private static readonly Color Brass = new(0.79f, 0.64f, 0.36f, 0.90f);
+        private static readonly Color Strike = new(0.48f, 0.14f, 0.10f, 0.88f);
         private Text _atkSubText;
         private Image _grdBtnImg;
 
@@ -66,10 +85,10 @@ namespace RiverMarch.Mobile
 
         private Image _allyBarFill;
         private Text _armyCountText;
-        private Text _orderBadgeText;
         private Text _fpsText;
         private Text _qualityBtnText;
         private Text _muteBtnText;
+        private Image _muteBtnImg;
         private GameObject _victoryPanel;
         private Image _victoryBorderImg;
         private Text _victoryTitle;
@@ -78,6 +97,19 @@ namespace RiverMarch.Mobile
         private RectTransform _victoryRestartBtnRt;
         private Text _victoryRestartBtnText;
         private bool _isDefeatPanel;
+        private bool _campaignMode;
+        private string _campaignHeader = "";
+        private GameObject _retreatBtnGo;
+        private Text _groupBtnText;
+        private Text _formBtnText;
+        private Text _overviewBtnText;
+        private Image _overviewBtnImg;
+        private GameObject _siegeBarGo;
+        private Text _siegeBarText;
+        private Button _siegeFocusBtn;
+        private Text _mountBtnText;
+        private GameObject _mountBtnGo;
+        private GameObject _dashBtnGo;
 
         private Image _hurtVignette;
         private float _hurtAlpha;
@@ -136,7 +168,7 @@ namespace RiverMarch.Mobile
         private void Update()
         {
             float udt = Time.unscaledDeltaTime;
-            bool overlayOpen = _victoryPanel != null && _victoryPanel.activeSelf;
+            bool overlayOpen = IsOverlayOpen;
 
             if (_simEnabled)
             {
@@ -181,11 +213,13 @@ namespace RiverMarch.Mobile
                     if (kb.digit2Key.wasPressedThisFrame) IssueOrder(ArmyOrder.Follow);
                     if (kb.digit3Key.wasPressedThisFrame) IssueOrder(ArmyOrder.Hold);
                     if (kb.tabKey.wasPressedThisFrame && !overlayOpen) OnSwitchGeneral?.Invoke();
+                    if (kb.hKey.wasPressedThisFrame && !overlayOpen) OnToggleMount?.Invoke();
                     if (kb.oKey.wasPressedThisFrame) OnCycleQuality?.Invoke();
                     if (kb.mKey.wasPressedThisFrame) OnToggleMute?.Invoke();
                     if (overlayOpen && (kb.rKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame))
                     {
-                        if (_isDefeatPanel) OnRestartBattle?.Invoke();
+                        if (_campaignMode) OnReturnToCampaign?.Invoke();
+                        else if (_isDefeatPanel) OnRestartBattle?.Invoke();
                         else OnNextWave?.Invoke();
                     }
                 }
@@ -219,7 +253,7 @@ namespace RiverMarch.Mobile
             {
                 _grdBtnImg.color = IsGuarding
                     ? new Color(0.24f, 0.68f, 0.72f, 0.96f)
-                    : new Color(0.16f, 0.36f, 0.44f, 0.88f);
+                    : new Color(0.09f, 0.23f, 0.26f, 0.84f);
             }
 
             if (IsChargingAttack && !overlayOpen)
@@ -228,13 +262,13 @@ namespace RiverMarch.Mobile
                 float c = AttackCharge01;
                 if (_atkBtnRt != null)
                 {
-                    float s = 1f + c * 0.10f;
+                    float s = 1f + c * 0.045f;
                     _atkBtnRt.localScale = new Vector3(s, s, 1f);
                 }
                 if (_atkBtnImg != null)
                 {
                     _atkBtnImg.color = Color.Lerp(
-                        new Color(0.74f, 0.24f, 0.16f, 0.92f),
+                        Strike,
                         new Color(0.95f, 0.56f, 0.14f, 0.98f),
                         c);
                 }
@@ -242,8 +276,11 @@ namespace RiverMarch.Mobile
             else
             {
                 if (_atkBtnRt != null) _atkBtnRt.localScale = Vector3.one;
-                if (_atkBtnImg != null) _atkBtnImg.color = new Color(0.74f, 0.24f, 0.16f, 0.92f);
+                if (_atkBtnImg != null) _atkBtnImg.color = Strike;
             }
+
+            if (_chargeRing != null)
+                _chargeRing.fillAmount = Mathf.Clamp01(AttackCharge01 / 0.45f);
 
             // Hurt vignette decay (WCAG-safe, clamped <= 0.28)
             if (_hurtVignette != null && _hurtAlpha > 0.001f)
@@ -270,7 +307,7 @@ namespace RiverMarch.Mobile
             if (_comboRt != null && _comboPop > 0f)
             {
                 _comboPop = Mathf.Max(0f, _comboPop - udt * 4.5f);
-                float s = 1f + _comboPop * 0.28f;
+                float s = 1f + _comboPop * 0.15f;
                 _comboRt.localScale = new Vector3(s, s, 1f);
             }
 
@@ -328,25 +365,81 @@ namespace RiverMarch.Mobile
             if (_heroNameText != null) _heroNameText.text = generalName;
             if (_hpFill != null) _hpFill.fillAmount = Mathf.Clamp01(hp01);
             if (_staminaFill != null) _staminaFill.fillAmount = Mathf.Clamp01(stamina01);
-            if (_killText != null) _killText.text = $"斩敌 {kills}";
+            if (_killText != null && _displayedKills != kills)
+            {
+                _displayedKills = kills;
+                _killText.text = $"斩敌  {kills}";
+            }
         }
 
         public void SetArmyCounts(int alliesAlive, int enemiesAlive, ArmyOrder order, int wave = 1)
         {
             int total = Mathf.Max(1, alliesAlive + enemiesAlive);
             if (_allyBarFill != null) _allyBarFill.fillAmount = (float)alliesAlive / total;
-            if (_armyCountText != null) _armyCountText.text = $"第 {wave} 波 · 我军 {alliesAlive}  VS  敌军 {enemiesAlive}";
-            if (_orderBadgeText != null)
-            {
-                string label = order switch
-                {
-                    ArmyOrder.Charge => "军令：全军冲锋",
-                    ArmyOrder.Follow => "军令：紧随主将",
-                    _ => "军令：结阵坚守"
-                };
-                _orderBadgeText.text = label;
-            }
+            string mid = _campaignMode && !string.IsNullOrEmpty(_campaignHeader) ? _campaignHeader : $"第 {wave} 波";
+            if (_armyCountText != null) _armyCountText.text = $"<color=#83E0CB>我军  {alliesAlive}</color>    {mid}    <color=#FF9980>敌军  {enemiesAlive}</color>";
             HighlightOrder(order);
+        }
+
+        public void SetCampaignMode(bool active, string headerTitle = "")
+        {
+            _campaignMode = active;
+            _campaignHeader = headerTitle ?? "";
+            if (_retreatBtnGo != null) _retreatBtnGo.SetActive(active);
+        }
+
+        public void SetTacticalState(CommandGroup group, FormationShape shape, int count)
+        {
+            if (_groupBtnText != null) _groupBtnText.text = $"{CampaignCatalog.CommandGroupName(group)}({count})";
+            if (_formBtnText != null) _formBtnText.text = CampaignCatalog.FormationName(shape);
+        }
+
+        public void SetMountedState(bool mounted, bool allowed, float energy01)
+        {
+            if (_mountBtnGo != null) _mountBtnGo.SetActive(allowed);
+            if (_mountBtnText != null) _mountBtnText.text = mounted ? $"下马\n<size=11>{Mathf.RoundToInt(energy01 * 100f)}%</size>" : "上马";
+        }
+
+        public void RebuildRadarBackground()
+        {
+            if (_radarTex == null || _radarBasePixels == null) return;
+            FillRadarBasePixels();
+            Array.Copy(_radarBasePixels, _radarPixels, _radarBasePixels.Length);
+            _radarTex.SetPixels32(_radarPixels);
+            _radarTex.Apply(false, false);
+        }
+
+        public void SetOverviewActive(bool active)
+        {
+            if (_overviewBtnText != null) _overviewBtnText.text = active ? "返回" : "俯瞰";
+            if (_overviewBtnImg != null) _overviewBtnImg.color = active ? new Color(0.62f, 0.44f, 0.14f, 0.96f) : Lacquer;
+            if (_joyBg != null) _joyBg.gameObject.SetActive(!active);
+            if (_atkBtnRt != null) _atkBtnRt.gameObject.SetActive(!active);
+            if (_grdBtnImg != null) _grdBtnImg.gameObject.SetActive(!active);
+            if (_dashBtnGo != null) _dashBtnGo.SetActive(!active);
+            if (_mountBtnGo != null) _mountBtnGo.SetActive(!active);
+        }
+
+        public void SetSiegeStatus(bool visible, string text, bool canSwitchCamp)
+        {
+            if (_siegeBarGo == null) return;
+            _siegeBarGo.SetActive(visible);
+            if (visible && _siegeBarText != null) _siegeBarText.text = text;
+            if (_siegeFocusBtn != null) _siegeFocusBtn.gameObject.SetActive(visible && canSwitchCamp);
+        }
+
+        public void ShowCampaignOutcome(string title, string subtitle, bool victory, bool lab = false)
+        {
+            if (_victoryPanel == null) return;
+            _isDefeatPanel = !victory;
+            if (_victoryBorderImg != null) _victoryBorderImg.color = victory ? new Color(0.92f, 0.76f, 0.36f, 0.95f) : new Color(0.88f, 0.22f, 0.16f, 0.96f);
+            _victoryTitle.color = victory ? new Color(0.98f, 0.84f, 0.44f) : new Color(0.98f, 0.38f, 0.30f);
+            _victoryTitle.text = title;
+            _victorySub.text = subtitle;
+            if (_victoryNextBtnGo != null) _victoryNextBtnGo.SetActive(false);
+            if (_victoryRestartBtnRt != null) _victoryRestartBtnRt.anchoredPosition = new Vector2(0f, 24f);
+            if (_victoryRestartBtnText != null) _victoryRestartBtnText.text = lab ? "返回配兵" : "返回大地图";
+            _victoryPanel.SetActive(true);
         }
 
         public void ShowVictory(int wave, int kills, int alliesAlive, int maxCombo = 0)
@@ -389,7 +482,8 @@ namespace RiverMarch.Mobile
 
         public void SetMuteLabel(bool muted)
         {
-            if (_muteBtnText != null) _muteBtnText.text = muted ? "静音 (M)" : "音效 (M)";
+            if (_muteBtnText != null) _muteBtnText.text = muted ? "静音" : "音效";
+            if (_muteBtnImg != null) _muteBtnImg.color = muted ? Strike : Lacquer;
         }
 
         public void SetAttackSubtitle(string subtitle)
@@ -411,7 +505,11 @@ namespace RiverMarch.Mobile
             if (_bossBarGo == null) return;
             if (_bossBarGo.activeSelf != visible) _bossBarGo.SetActive(visible);
             if (!visible) return;
-            if (_bossNameText != null) _bossNameText.text = title;
+            if (_bossName != title)
+            {
+                _bossName = title;
+                _bossNameText.text = $"敌将  {title}";
+            }
             if (_bossHpFill != null) _bossHpFill.fillAmount = Mathf.Clamp01(hp01);
         }
 
@@ -543,10 +641,7 @@ namespace RiverMarch.Mobile
 
         private static void EnsureEventSystem()
         {
-            if (FindAnyObjectByType<EventSystem>() != null) return;
-            var es = new GameObject("EventSystem");
-            es.AddComponent<EventSystem>();
-            es.AddComponent<InputSystemUIInputModule>();
+            MobileBootstrap.EnsureInputSystemEventSystem();
         }
 
         private static Font LoadCjkFont()
@@ -571,7 +666,7 @@ namespace RiverMarch.Mobile
         {
             _circleSprite = MakeDiskSprite(128, false);
             _ringSprite = MakeDiskSprite(128, true);
-            _pillSprite = MakeRoundedRectSprite(96, 48, 16);
+            _pillSprite = MakeClippedPanelSprite(64, 32, 2);
             _whiteSprite = MakeSolidWhiteSprite();
         }
 
@@ -594,7 +689,7 @@ namespace RiverMarch.Mobile
             };
             float half = (size - 1) * 0.5f;
             float outerR = half - 1.5f;
-            float innerR = outerR - size * 0.065f;
+            float innerR = outerR - size * 0.022f;
             var pixels = new Color32[size * size];
 
             for (int y = 0; y < size; y++)
@@ -627,7 +722,7 @@ namespace RiverMarch.Mobile
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
         }
 
-        private static Sprite MakeRoundedRectSprite(int w, int h, int radius)
+        private static Sprite MakeClippedPanelSprite(int w, int h, int radius)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
             {
@@ -642,7 +737,7 @@ namespace RiverMarch.Mobile
                 {
                     float cx = Mathf.Clamp(x, r, w - 1 - r);
                     float cy = Mathf.Clamp(y, r, h - 1 - r);
-                    float dist = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+                    float dist = Mathf.Abs(x - cx) + Mathf.Abs(y - cy);
                     float a = Mathf.Clamp01((r - dist) * 0.9f + 0.5f);
                     byte alpha = (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
                     pixels[y * w + x] = new Color32(255, 255, 255, alpha);
@@ -687,6 +782,7 @@ namespace RiverMarch.Mobile
             var safeGo = new GameObject("SafeAreaRoot");
             safeGo.transform.SetParent(canvasGo.transform, false);
             var safeRt = safeGo.AddComponent<RectTransform>();
+            safeGo.AddComponent<SafeAreaFitter>();
             Rect sa = Screen.safeArea;
             float sw = Mathf.Max(1f, Screen.width);
             float sh = Mathf.Max(1f, Screen.height);
@@ -694,6 +790,7 @@ namespace RiverMarch.Mobile
             safeRt.anchorMax = new Vector2((sa.x + sa.width) / sw, (sa.y + sa.height) / sh);
             safeRt.offsetMin = Vector2.zero;
             safeRt.offsetMax = Vector2.zero;
+            _safeRt = safeRt;
 
             Font uiFont = LoadCjkFont();
             _uiFont = uiFont;
@@ -704,90 +801,79 @@ namespace RiverMarch.Mobile
             lookZone.rectTransform.anchorMax = Vector2.one;
             lookZone.rectTransform.offsetMin = Vector2.zero;
             lookZone.rectTransform.offsetMax = Vector2.zero;
+            lookZone.raycastTarget = Application.isMobilePlatform || Touchscreen.current != null;
             var lookDrag = lookZone.gameObject.AddComponent<TouchDragHandler>();
-            lookDrag.OnDragDelta += delta => _pendingTouchLook += delta * 0.25f;
+            lookDrag.OnDragDelta += delta => _pendingTouchLook += delta * (0.20f / Mathf.Max(0.1f, canvas.scaleFactor));
 
-            // 1. TOP-LEFT HERO STATUS CARD
-            var heroCard = CreatePillPanel(safeRt, "HeroCard", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -20f), new Vector2(300f, 88f), new Color(0.08f, 0.09f, 0.11f, 0.78f));
-            heroCard.pivot = new Vector2(0f, 1f);
-            heroCard.anchoredPosition = new Vector2(20f, -16f);
-
-            _heroNameText = CreateText(heroCard, uiFont, "韩朔 · 北地游骑", 18, TextAnchor.UpperLeft, new Color(0.97f, 0.86f, 0.58f));
+            // Keep the two status rows in the same top band, even while the boss is alive.
+            var heroCard = TopPanel(safeRt, "HeroCard", 0f, 20f, 16f, 274f, 74f);
+            string customHeroName = RiverMarch.Battle.ModularHeroRecipe.Load().heroName;
+            _heroNameText = CreateText(heroCard, uiFont, string.IsNullOrEmpty(customHeroName) ? "无名先锋" : customHeroName, 18, TextAnchor.UpperLeft, new Color(1f, 0.91f, 0.73f));
             _heroNameText.fontStyle = FontStyle.Bold;
-            SetOffsets(_heroNameText.rectTransform, 14f, 44f, 96f, 10f);
-
-            _killText = CreateText(heroCard, uiFont, "斩敌 0", 16, TextAnchor.UpperRight, new Color(0.98f, 0.68f, 0.42f));
-            _killText.fontStyle = FontStyle.Bold;
-            SetOffsets(_killText.rectTransform, 170f, 44f, 14f, 11f);
-
-            // HP Bar
-            CreateBar(heroCard, "HpBar", new Vector2(14f, 34f), new Vector2(272f, 13f), new Color(0.18f, 0.10f, 0.10f, 0.9f), new Color(0.84f, 0.24f, 0.18f, 1f), out _hpFill);
-            // Stamina Bar
-            CreateBar(heroCard, "StaminaBar", new Vector2(14f, 15f), new Vector2(272f, 9f), new Color(0.10f, 0.16f, 0.15f, 0.9f), new Color(0.28f, 0.78f, 0.64f, 1f), out _staminaFill);
-
-            // 1B. COMPACT CIRCULAR TACTICAL RADAR (Top-Left below HeroCard)
+            SetOffsets(_heroNameText.rectTransform, 14f, 36f, 88f, 8f);
+            _killText = CreateText(heroCard, uiFont, "斩敌  0", 15, TextAnchor.UpperRight, Brass);
+            SetOffsets(_killText.rectTransform, 162f, 36f, 14f, 11f);
+            CreateBar(heroCard, "HpBar", new Vector2(12f, 26f), new Vector2(250f, 12f), new Color(0.28f, 0.13f, 0.10f), new Color(0.94f, 0.32f, 0.21f), out _hpFill);
+            CreateBar(heroCard, "StaminaBar", new Vector2(12f, 11f), new Vector2(250f, 8f), new Color(0.10f, 0.21f, 0.20f), new Color(0.32f, 0.82f, 0.69f), out _staminaFill);
             BuildRadar(safeRt, uiFont);
 
-            // 2. TOP-CENTER BATTLE BALANCE BAR
-            var battleCard = CreatePillPanel(safeRt, "BattleBar", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(390f, 68f), new Color(0.08f, 0.09f, 0.11f, 0.78f));
-            battleCard.pivot = new Vector2(0.5f, 1f);
-            battleCard.anchoredPosition = new Vector2(0f, -16f);
-
-            _armyCountText = CreateText(battleCard, uiFont, "第 1 波 · 我军 24  VS  敌军 28", 16, TextAnchor.UpperCenter, Color.white);
+            var battleCard = TopPanel(safeRt, "BattleBar", 0.5f, 0f, 16f, 356f, 46f);
+            _armyCountText = CreateText(battleCard, uiFont, "", 16, TextAnchor.UpperCenter, Color.white);
             _armyCountText.fontStyle = FontStyle.Bold;
-            SetOffsets(_armyCountText.rectTransform, 10f, 30f, 10f, 6f);
+            SetOffsets(_armyCountText.rectTransform, 4f, 14f, 4f, 6f);
+            CreateBar(battleCard, "TroopBalance", new Vector2(14f, 6f), new Vector2(328f, 9f), new Color(0.82f, 0.24f, 0.18f), new Color(0.15f, 0.73f, 0.62f), out _allyBarFill);
 
-            CreateBar(battleCard, "TroopBalance", new Vector2(24f, 26f), new Vector2(342f, 10f), new Color(0.76f, 0.22f, 0.18f, 0.95f), new Color(0.16f, 0.62f, 0.58f, 1f), out _allyBarFill);
-
-            _orderBadgeText = CreateText(battleCard, uiFont, "军令：结阵坚守", 13, TextAnchor.LowerCenter, new Color(0.95f, 0.85f, 0.58f));
-            SetOffsets(_orderBadgeText.rectTransform, 10f, 6f, 10f, 40f);
-
-            // 2B. BOSS HP BAR (Top-Center below BattleBar, aligned to same 390px width)
-            var bossBorder = CreatePillPanel(safeRt, "BossBar", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -92f), new Vector2(390f, 42f), new Color(0.86f, 0.24f, 0.18f, 0.92f));
-            bossBorder.pivot = new Vector2(0.5f, 1f);
-            bossBorder.anchoredPosition = new Vector2(0f, -92f);
-            var bossInner = CreateImage(bossBorder, "Inner", _pillSprite, new Color(0.08f, 0.06f, 0.07f, 0.90f));
-            bossInner.raycastTarget = false;
-            SetOffsets(bossInner.rectTransform, 2f, 2f, 2f, 2f);
-            _bossNameText = CreateText(bossInner.rectTransform, uiFont, "【敌将】李典", 14, TextAnchor.UpperCenter, new Color(1f, 0.86f, 0.58f));
+            var boss = TopPanel(safeRt, "BossBar", 0.5f, 0f, 64f, 388f, 30f);
+            _bossNameText = CreateText(boss, uiFont, "", 14, TextAnchor.MiddleLeft, Brass);
             _bossNameText.fontStyle = FontStyle.Bold;
-            _bossNameText.raycastTarget = false;
-            SetOffsets(_bossNameText.rectTransform, 8f, 16f, 8f, 3f);
-            CreateBar(bossInner.rectTransform, "BossHp", new Vector2(14f, 6f), new Vector2(358f, 11f), new Color(0.22f, 0.08f, 0.08f, 0.95f), new Color(0.92f, 0.20f, 0.16f, 1f), out _bossHpFill);
-            _bossBarGo = bossBorder.gameObject;
+            SetOffsets(_bossNameText.rectTransform, 12f, 0f, 224f, 0f);
+            CreateBar(boss, "BossHp", new Vector2(168f, 9f), new Vector2(208f, 11f), new Color(0.28f, 0.09f, 0.08f), new Color(0.97f, 0.29f, 0.18f), out _bossHpFill);
+            _bossBarGo = boss.gameObject;
             _bossBarGo.SetActive(false);
 
-            // 2C. CINEMATIC TOAST BANNER (wave starts, orders, boss defeated)
-            var bannerBorder = CreatePillPanel(safeRt, "ToastBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -142f), new Vector2(450f, 42f), new Color(0.92f, 0.76f, 0.36f, 0.88f));
-            bannerBorder.pivot = new Vector2(0.5f, 1f);
-            bannerBorder.anchoredPosition = new Vector2(0f, -142f);
-            bannerBorder.GetComponent<Image>().raycastTarget = false;
-            var bannerBg = CreateImage(bannerBorder, "Inner", _pillSprite, new Color(0.07f, 0.08f, 0.10f, 0.86f));
-            bannerBg.raycastTarget = false;
-            SetOffsets(bannerBg.rectTransform, 2f, 2f, 2f, 2f);
-            _bannerText = CreateText(bannerBg.rectTransform, uiFont, "", 20, TextAnchor.MiddleCenter, new Color(0.99f, 0.90f, 0.62f));
-            _bannerText.fontStyle = FontStyle.Bold;
-            _bannerText.raycastTarget = false;
-            SetOffsets(_bannerText.rectTransform, 10f, 2f, 10f, 2f);
-            _bannerGroup = bannerBorder.gameObject.AddComponent<CanvasGroup>();
+            var banner = TopPanel(safeRt, "ToastBanner", 0.5f, 0f, 144f, 360f, 36f);
+            _bannerText = CreateText(banner, uiFont, "", 18, TextAnchor.MiddleCenter, new Color(1f, 0.87f, 0.61f));
+            SetOffsets(_bannerText.rectTransform, 6f, 2f, 6f, 2f);
+            _bannerGroup = banner.gameObject.AddComponent<CanvasGroup>();
             _bannerGroup.blocksRaycasts = false;
             _bannerGroup.interactable = false;
             _bannerGroup.alpha = 0f;
-            bannerBorder.gameObject.SetActive(false);
+            banner.gameObject.SetActive(false);
 
-            // 3. TOP-RIGHT UTILITY CLUSTER (FPS + Switch General + Quality)
-            var fpsPill = CreatePillPanel(safeRt, "FpsPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-20f, -16f), new Vector2(96f, 36f), new Color(0.08f, 0.09f, 0.11f, 0.76f));
-            fpsPill.pivot = new Vector2(1f, 1f);
-            fpsPill.anchoredPosition = new Vector2(-20f, -16f);
-            _fpsText = CreateText(fpsPill, uiFont, "60 FPS", 16, TextAnchor.MiddleCenter, new Color(0.52f, 0.95f, 0.74f));
-            _fpsText.fontStyle = FontStyle.Bold;
+            var fpsPill = TopPanel(safeRt, "FpsPill", 1f, -20f, 16f, 94f, 36f);
+            _fpsText = CreateText(fpsPill, uiFont, "60 FPS", 15, TextAnchor.MiddleCenter, new Color(0.57f, 0.92f, 0.77f));
             SetOffsets(_fpsText.rectTransform, 4f, 2f, 4f, 2f);
 
-            CreateTopPillButton(safeRt, uiFont, "换将 (Tab)", new Vector2(-124f, -16f), new Vector2(118f, 36f), new Color(0.48f, 0.36f, 0.16f, 0.88f), () => OnSwitchGeneral?.Invoke());
-            var qBtn = CreateTopPillButton(safeRt, uiFont, "高·精画 60FPS", new Vector2(-20f, -60f), new Vector2(154f, 34f), new Color(0.14f, 0.18f, 0.22f, 0.84f), () => OnCycleQuality?.Invoke());
+            CreateTopPillButton(safeRt, uiFont, "换将", new Vector2(-120f, -16f), new Vector2(102f, 36f), new Color(0.36f, 0.24f, 0.14f, 0.86f), () => OnSwitchGeneral?.Invoke());
+            var qBtn = CreateTopPillButton(safeRt, uiFont, "画质", new Vector2(-20f, -58f), new Vector2(138f, 36f), Lacquer, () => OnCycleQuality?.Invoke());
             _qualityBtnText = qBtn.GetComponentInChildren<Text>();
-            var mBtn = CreateTopPillButton(safeRt, uiFont, "音效 (M)", new Vector2(-182f, -60f), new Vector2(88f, 34f), new Color(0.16f, 0.20f, 0.24f, 0.84f), () => OnToggleMute?.Invoke());
+            var mBtn = CreateTopPillButton(safeRt, uiFont, "音效", new Vector2(-164f, -58f), new Vector2(58f, 36f), Lacquer, () => OnOpenAudioSettings?.Invoke());
             _muteBtnText = mBtn.GetComponentInChildren<Text>();
+            _muteBtnImg = mBtn.targetGraphic as Image;
+            var rBtn = CreateTopPillButton(safeRt, uiFont, "撤军", new Vector2(-228f, -16f), new Vector2(68f, 36f), Strike, () => OnRetreatPressed?.Invoke());
+            _retreatBtnGo = rBtn.gameObject;
+            _retreatBtnGo.SetActive(false);
+
+            // Compact tactical row directly below top-right controls (group / formation / rally / overview)
+            var ovBtn = CreateTopPillButton(safeRt, uiFont, "俯瞰", new Vector2(-20f, -100f), new Vector2(68f, 34f), Lacquer, () => OnToggleOverview?.Invoke());
+            _overviewBtnText = ovBtn.GetComponentInChildren<Text>();
+            _overviewBtnImg = ovBtn.targetGraphic as Image;
+            var fmBtn = CreateTopPillButton(safeRt, uiFont, "横阵", new Vector2(-94f, -100f), new Vector2(62f, 34f), Lacquer, () => OnCycleFormation?.Invoke());
+            _formBtnText = fmBtn.GetComponentInChildren<Text>();
+            var grBtn = CreateTopPillButton(safeRt, uiFont, "全军", new Vector2(-162f, -100f), new Vector2(88f, 34f), Lacquer, () => OnCycleGroup?.Invoke());
+            _groupBtnText = grBtn.GetComponentInChildren<Text>();
+            CreateTopPillButton(safeRt, uiFont, "集结", new Vector2(-228f, -58f), new Vector2(68f, 36f), Lacquer, () => OnRallyPressed?.Invoke());
+
+            // Siege capture progress strip (hidden outside Siege mode)
+            var siegePanel = TopPanel(safeRt, "SiegeBar", 0.5f, 0f, 100f, 460f, 32f);
+            _siegeBarText = CreateText(siegePanel, uiFont, "", 14, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.54f));
+            _siegeBarText.fontStyle = FontStyle.Bold;
+            SetOffsets(_siegeBarText.rectTransform, 8f, 2f, 76f, 2f);
+            _siegeFocusBtn = CreateTopPillButton(siegePanel, uiFont, "切营(R)", new Vector2(-6f, -4f), new Vector2(66f, 24f), new Color(0.46f, 0.28f, 0.12f, 0.94f), () => OnToggleSiegeFocus?.Invoke());
+            var sfTxt = _siegeFocusBtn.GetComponentInChildren<Text>();
+            if (sfTxt != null) sfTxt.fontSize = 12;
+            _siegeBarGo = siegePanel.gameObject;
+            _siegeBarGo.SetActive(false);
 
             // 3B. LIVE COMBO COUNTER (Mid-Right, hidden below 2 hits)
             var comboGo = new GameObject("ComboCounter");
@@ -796,9 +882,9 @@ namespace RiverMarch.Mobile
             _comboRt.anchorMin = new Vector2(1f, 0.5f);
             _comboRt.anchorMax = new Vector2(1f, 0.5f);
             _comboRt.pivot = new Vector2(1f, 0.5f);
-            _comboRt.anchoredPosition = new Vector2(-36f, 68f);
+            _comboRt.anchoredPosition = new Vector2(-18f, 86f);
             _comboRt.sizeDelta = new Vector2(120f, 76f);
-            _comboText = CreateText(_comboRt, uiFont, "0\n连击", 32, TextAnchor.MiddleCenter, new Color(0.99f, 0.89f, 0.52f));
+            _comboText = CreateText(_comboRt, uiFont, "0\n连击", 29, TextAnchor.MiddleCenter, new Color(0.99f, 0.89f, 0.52f));
             _comboText.fontStyle = FontStyle.Bold;
             _comboText.lineSpacing = 0.82f;
             _comboText.raycastTarget = false;
@@ -807,37 +893,44 @@ namespace RiverMarch.Mobile
             _comboGo.SetActive(false);
 
             // 4. BOTTOM-LEFT VIRTUAL JOYSTICK (Circular Obsidian + Antique Gold Ring)
-            var joyBgImg = CreateImage(safeRt, "JoystickBG", _circleSprite, new Color(0.07f, 0.09f, 0.11f, 0.54f));
+            var joyBgImg = CreateImage(safeRt, "JoystickBG", _circleSprite, new Color(0.07f, 0.09f, 0.11f, 0.37f));
             _joyBg = joyBgImg.rectTransform;
             _joyBg.anchorMin = Vector2.zero;
             _joyBg.anchorMax = Vector2.zero;
             _joyBg.pivot = new Vector2(0.5f, 0.5f);
-            _joyBg.anchoredPosition = new Vector2(132f, 178f);
-            _joyBg.sizeDelta = new Vector2(166f, 166f);
+            _joyBg.anchoredPosition = new Vector2(123f, 166f);
+            _joyBg.sizeDelta = new Vector2(156f, 156f);
 
             var joyRing = CreateImage(_joyBg, "JoystickRing", _ringSprite, new Color(0.92f, 0.76f, 0.42f, 0.62f));
             joyRing.raycastTarget = false;
             SetOffsets(joyRing.rectTransform, 0f, 0f, 0f, 0f);
 
-            var joyKnobImg = CreateImage(_joyBg, "JoystickKnob", _circleSprite, new Color(0.95f, 0.80f, 0.46f, 0.88f));
+            var joyKnobImg = CreateImage(_joyBg, "JoystickKnob", _circleSprite, new Color(0.96f, 0.84f, 0.60f, 0.70f));
             joyKnobImg.raycastTarget = false;
             _joyKnob = joyKnobImg.rectTransform;
             _joyKnob.anchorMin = new Vector2(0.5f, 0.5f);
             _joyKnob.anchorMax = new Vector2(0.5f, 0.5f);
-            _joyKnob.sizeDelta = new Vector2(62f, 62f);
+            _joyKnob.sizeDelta = new Vector2(54f, 54f);
 
             var joyHandler = _joyBg.gameObject.AddComponent<JoystickHandler>();
             joyHandler.Init(_joyBg, _joyKnob, 58f, v => _joyInput = v);
 
-            // 5. BOTTOM-LEFT COMPACT ARMY ORDER PILLS
+            // 5. BOTTOM-LEFT COMPACT ARMY ORDER PILLS (restrained wrought-iron & wax-crimson ledger accents)
             _orderPillBorders = new Image[3];
-            _orderPillBorders[0] = CreateOrderButton(safeRt, uiFont, "1 冲锋", new Vector2(26f, 24f), new Color(0.62f, 0.20f, 0.15f, 0.88f), () => IssueOrder(ArmyOrder.Charge));
-            _orderPillBorders[1] = CreateOrderButton(safeRt, uiFont, "2 跟随", new Vector2(124f, 24f), new Color(0.14f, 0.44f, 0.42f, 0.88f), () => IssueOrder(ArmyOrder.Follow));
-            _orderPillBorders[2] = CreateOrderButton(safeRt, uiFont, "3 坚守", new Vector2(222f, 24f), new Color(0.24f, 0.30f, 0.38f, 0.88f), () => IssueOrder(ArmyOrder.Hold));
+            _orderPillBorders[0] = CreateOrderButton(safeRt, uiFont, "1 冲锋", new Vector2(26f, 24f), new Color(0.42f, 0.13f, 0.10f, 0.90f), () => IssueOrder(ArmyOrder.Charge));
+            _orderPillBorders[1] = CreateOrderButton(safeRt, uiFont, "2 跟随", new Vector2(124f, 24f), new Color(0.14f, 0.23f, 0.19f, 0.90f), () => IssueOrder(ArmyOrder.Follow));
+            _orderPillBorders[2] = CreateOrderButton(safeRt, uiFont, "3 坚守", new Vector2(222f, 24f), new Color(0.14f, 0.13f, 0.12f, 0.90f), () => IssueOrder(ArmyOrder.Hold));
             HighlightOrder(ArmyOrder.Hold);
 
             // 6. BOTTOM-RIGHT CIRCULAR COMBAT BUTTONS
-            var atkBtn = CreateCircleHoldButton(safeRt, uiFont, "挥砍", "蓄力重劈", new Vector2(-114f, 114f), 132f, new Color(0.74f, 0.24f, 0.16f, 0.92f), out _atkBtnImg, out _atkBtnRt);
+            var atkBtn = CreateCircleHoldButton(safeRt, uiFont, "挥砍", "蓄力重劈", new Vector2(-113f, 114f), 124f, Strike, out _atkBtnImg, out _atkBtnRt);
+            _chargeRing = CreateImage(_atkBtnRt, "HeavyCharge", _ringSprite, new Color(1f, 0.89f, 0.44f));
+            _chargeRing.raycastTarget = false;
+            _chargeRing.type = Image.Type.Filled;
+            _chargeRing.fillMethod = Image.FillMethod.Radial360;
+            _chargeRing.fillOrigin = (int)Image.Origin360.Top;
+            _chargeRing.fillAmount = 0f;
+            SetOffsets(_chargeRing.rectTransform, -6f, -6f, -6f, -6f);
             var atkTexts = atkBtn.GetComponentsInChildren<Text>();
             if (atkTexts != null && atkTexts.Length > 1) _atkSubText = atkTexts[1];
             atkBtn.OnHoldChanged += down =>
@@ -855,13 +948,19 @@ namespace RiverMarch.Mobile
                 }
             };
 
-            var grdBtn = CreateCircleHoldButton(safeRt, uiFont, "格挡", "举兵弹反", new Vector2(-252f, 84f), 96f, new Color(0.16f, 0.36f, 0.44f, 0.88f), out _grdBtnImg, out _);
+            var grdBtn = CreateCircleHoldButton(safeRt, uiFont, "格挡", "精准弹反", new Vector2(-247f, 83f), 96f, new Color(0.09f, 0.23f, 0.26f, 0.84f), out _grdBtnImg, out _);
             grdBtn.OnHoldChanged += down => _touchGuarding = down;
 
-            CreateCircleTapButton(safeRt, uiFont, "疾步", new Vector2(-216f, 206f), 78f, new Color(0.56f, 0.42f, 0.18f, 0.88f), () => OnDashPressed?.Invoke());
+            var dashBtn = CreateCircleTapButton(safeRt, uiFont, "疾步", new Vector2(-216f, 206f), 78f, new Color(0.19f, 0.16f, 0.13f, 0.75f), () => OnDashPressed?.Invoke());
+            _dashBtnGo = dashBtn.gameObject;
+            var mntBtn = CreateCircleTapButton(safeRt, uiFont, "上马", new Vector2(-113f, 236f), 72f, new Color(0.32f, 0.22f, 0.12f, 0.86f), () => OnToggleMount?.Invoke());
+            _mountBtnGo = mntBtn.gameObject;
+            _mountBtnText = mntBtn.GetComponentInChildren<Text>();
+            if (_mountBtnText != null) { _mountBtnText.fontSize = 16; _mountBtnText.supportRichText = true; }
 
             // Subtle PC/Emulator keybind hint bar at very bottom center
             var hint = CreateText(safeRt, uiFont, "WASD 移动 · 左键/J/空格 挥砍 · F 重劈/齐射 · 右键视角 · K 格挡 · Shift 疾步 · Tab 换将 · 1/2/3 军令 · M 静音", 12, TextAnchor.LowerCenter, new Color(1f, 0.96f, 0.86f, 0.74f));
+            hint.gameObject.SetActive(!Application.isMobilePlatform && Keyboard.current != null);
             hint.raycastTarget = false;
             var hintRt = hint.rectTransform;
             hintRt.anchorMin = new Vector2(0.20f, 0f);
@@ -887,7 +986,11 @@ namespace RiverMarch.Mobile
 
             var nextBtn = CreateCenterPillButton(vBg.rectTransform, uiFont, "迎战下一波 (R)", new Vector2(-94f, 24f), new Vector2(174f, 46f), new Color(0.72f, 0.24f, 0.16f, 0.96f), () => OnNextWave?.Invoke());
             _victoryNextBtnGo = nextBtn.gameObject;
-            var restartBtn = CreateCenterPillButton(vBg.rectTransform, uiFont, "重开本局", new Vector2(94f, 24f), new Vector2(160f, 46f), new Color(0.18f, 0.42f, 0.40f, 0.94f), () => OnRestartBattle?.Invoke());
+            var restartBtn = CreateCenterPillButton(vBg.rectTransform, uiFont, "重开本局", new Vector2(94f, 24f), new Vector2(160f, 46f), new Color(0.18f, 0.42f, 0.40f, 0.94f), () =>
+            {
+                if (_campaignMode) OnReturnToCampaign?.Invoke();
+                else OnRestartBattle?.Invoke();
+            });
             _victoryRestartBtnRt = restartBtn.GetComponent<RectTransform>();
             _victoryRestartBtnText = restartBtn.GetComponentInChildren<Text>();
 
@@ -904,42 +1007,7 @@ namespace RiverMarch.Mobile
             };
             _radarBasePixels = new Color32[RadarSize * RadarSize];
             _radarPixels = new Color32[RadarSize * RadarSize];
-            float half = (RadarSize - 1) * 0.5f;
-            float maxR = half - 1.5f;
-            for (int y = 0; y < RadarSize; y++)
-            {
-                float dy = y - half;
-                float wz = (dy / maxR) * RadarWorldRange;
-                for (int x = 0; x < RadarSize; x++)
-                {
-                    float dx = x - half;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    if (dist > half)
-                    {
-                        _radarBasePixels[y * RadarSize + x] = new Color32(0, 0, 0, 0);
-                        continue;
-                    }
-                    if (dist > maxR)
-                    {
-                        _radarBasePixels[y * RadarSize + x] = new Color32(24, 30, 28, 220);
-                        continue;
-                    }
-                    float wx = (dx / maxR) * RadarWorldRange;
-                    bool onBridge = Mathf.Abs(wx - BattleTerrainHeight.BridgeCenterX) <= BattleTerrainHeight.BridgeHalfWidth + 0.4f
-                                    && Mathf.Abs(wz - BattleTerrainHeight.BridgeCenterZ) <= BattleTerrainHeight.BridgeHalfLength;
-                    bool inCreek = !onBridge && BattleTerrainHeight.SampleCreekSignedDist(wx, wz) <= 0.1f;
-                    bool onRoad = !inCreek && !onBridge && BattleTerrainHeight.SampleRoadDistance(wx, wz) <= 2.6f;
-
-                    if (onBridge)
-                        _radarBasePixels[y * RadarSize + x] = new Color32(168, 128, 76, 230);
-                    else if (inCreek)
-                        _radarBasePixels[y * RadarSize + x] = new Color32(42, 92, 118, 220);
-                    else if (onRoad)
-                        _radarBasePixels[y * RadarSize + x] = new Color32(82, 72, 54, 210);
-                    else
-                        _radarBasePixels[y * RadarSize + x] = new Color32(24, 30, 28, 200);
-                }
-            }
+            FillRadarBasePixels();
             Array.Copy(_radarBasePixels, _radarPixels, _radarBasePixels.Length);
             _radarTex.SetPixels32(_radarPixels);
             _radarTex.Apply(false, false);
@@ -950,8 +1018,8 @@ namespace RiverMarch.Mobile
             rrt.anchorMin = new Vector2(0f, 1f);
             rrt.anchorMax = new Vector2(0f, 1f);
             rrt.pivot = new Vector2(0f, 1f);
-            rrt.anchoredPosition = new Vector2(24f, -114f);
-            rrt.sizeDelta = new Vector2(124f, 124f);
+            rrt.anchoredPosition = new Vector2(24f, -102f);
+            rrt.sizeDelta = new Vector2(110f, 110f);
             var raw = radarGo.AddComponent<RawImage>();
             raw.texture = _radarTex;
             raw.raycastTarget = false;
@@ -964,7 +1032,51 @@ namespace RiverMarch.Mobile
             var nLbl = CreateText(rrt, uiFont, "北", 11, TextAnchor.UpperCenter, new Color(0.98f, 0.88f, 0.56f, 0.96f));
             nLbl.fontStyle = FontStyle.Bold;
             nLbl.raycastTarget = false;
-            SetOffsets(nLbl.rectTransform, 0f, 94f, 0f, 8f);
+            SetOffsets(nLbl.rectTransform, 0f, 82f, 0f, 6f);
+        }
+
+        private void FillRadarBasePixels()
+        {
+            float half = (RadarSize - 1) * 0.5f;
+            float maxR = half - 1.5f;
+            bool isBridge = BattleTerrainHeight.HasRiverAndBridge;
+            bool isSiege = BattleTerrainHeight.ActiveField == BattleFieldKind.Siege;
+            for (int y = 0; y < RadarSize; y++)
+            {
+                float dy = y - half;
+                float wz = (dy / maxR) * RadarWorldRange;
+                for (int x = 0; x < RadarSize; x++)
+                {
+                    float dx = x - half;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist > half) { _radarBasePixels[y * RadarSize + x] = new Color32(0, 0, 0, 0); continue; }
+                    if (dist > maxR) { _radarBasePixels[y * RadarSize + x] = new Color32(24, 30, 28, 220); continue; }
+                    float wx = (dx / maxR) * RadarWorldRange;
+                    if (isBridge)
+                    {
+                        bool onBridge = Mathf.Abs(wx - BattleTerrainHeight.BridgeCenterX) <= BattleTerrainHeight.BridgeHalfWidth + 0.4f
+                                        && Mathf.Abs(wz - BattleTerrainHeight.BridgeCenterZ) <= BattleTerrainHeight.BridgeHalfLength;
+                        bool inCreek = !onBridge && BattleTerrainHeight.SampleCreekSignedDist(wx, wz) <= 0.1f;
+                        bool onRoad = !inCreek && !onBridge && BattleTerrainHeight.SampleRoadDistance(wx, wz) <= 2.6f;
+                        if (onBridge) _radarBasePixels[y * RadarSize + x] = new Color32(168, 128, 76, 230);
+                        else if (inCreek) _radarBasePixels[y * RadarSize + x] = new Color32(42, 92, 118, 220);
+                        else if (onRoad) _radarBasePixels[y * RadarSize + x] = new Color32(82, 72, 54, 210);
+                        else _radarBasePixels[y * RadarSize + x] = new Color32(24, 30, 28, 200);
+                    }
+                    else if (isSiege)
+                    {
+                        bool onWall = Mathf.Abs(wz) <= 2.4f && Mathf.Abs(wx) >= 5.5f;
+                        bool onGate = Mathf.Abs(wz) <= 2.4f && Mathf.Abs(wx) < 5.5f;
+                        if (onWall) _radarBasePixels[y * RadarSize + x] = new Color32(150, 148, 140, 235);
+                        else if (onGate) _radarBasePixels[y * RadarSize + x] = new Color32(180, 74, 52, 235);
+                        else _radarBasePixels[y * RadarSize + x] = new Color32(30, 34, 30, 205);
+                    }
+                    else
+                    {
+                        _radarBasePixels[y * RadarSize + x] = new Color32(26, 33, 28, 200);
+                    }
+                }
+            }
         }
 
         private static Sprite MakeVignetteSprite(int size)
@@ -982,7 +1094,7 @@ namespace RiverMarch.Mobile
                 {
                     float nx = (x / (float)(size - 1)) * 2f - 1f;
                     float d = Mathf.Sqrt(nx * nx + ny * ny);
-                    float a = Mathf.SmoothStep(0.56f, 1.32f, d);
+                    float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.56f, 1.32f, d));
                     px[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
                 }
             }
@@ -1020,6 +1132,19 @@ namespace RiverMarch.Mobile
             return img;
         }
 
+        private RectTransform TopPanel(RectTransform parent, string panelName, float anchorX, float x, float top, float width, float height)
+        {
+            var anchor = new Vector2(anchorX, 1f);
+            var panel = CreatePillPanel(parent, panelName, anchor, anchor, Vector2.zero, new Vector2(width, height), Lacquer);
+            panel.pivot = anchor;
+            panel.anchoredPosition = new Vector2(x, -top);
+            panel.GetComponent<Image>().raycastTarget = false;
+            var rule = CreateImage(panel, "Inlay", _whiteSprite, Brass);
+            rule.raycastTarget = false;
+            SetOffsets(rule.rectTransform, 9f, height - 1.5f, 9f, 0f);
+            return panel;
+        }
+
         private RectTransform CreatePillPanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size, Color color)
         {
             var img = CreateImage(parent, name, _pillSprite, color);
@@ -1042,11 +1167,13 @@ namespace RiverMarch.Mobile
             rt.sizeDelta = size;
 
             var fill = CreateImage(rt, "Fill", _whiteSprite, fillColor);
+            bg.raycastTarget = false;
+            fill.raycastTarget = false;
             fill.type = Image.Type.Filled;
             fill.fillMethod = Image.FillMethod.Horizontal;
             fill.fillOrigin = 0;
             fill.fillAmount = 1f;
-            SetOffsets(fill.rectTransform, 4f, 2f, 4f, 2f);
+            SetOffsets(fill.rectTransform, 1f, 1f, 1f, 1f);
             fillImg = fill;
             return rt;
         }
@@ -1056,6 +1183,7 @@ namespace RiverMarch.Mobile
             var go = new GameObject("Text");
             go.transform.SetParent(parent, false);
             var txt = go.AddComponent<Text>();
+            txt.raycastTarget = false;
             txt.font = font;
             txt.text = content;
             txt.fontSize = fontSize;
@@ -1133,18 +1261,18 @@ namespace RiverMarch.Mobile
             var tMain = CreateText(rt, font, title, diameter > 110f ? 26 : 21, TextAnchor.MiddleCenter, Color.white);
             tMain.fontStyle = FontStyle.Bold;
             tMain.raycastTarget = false;
-            SetOffsets(tMain.rectTransform, 6f, 16f, 6f, 4f);
+            SetOffsets(tMain.rectTransform, 6f, 21f, 6f, 4f);
 
             var tSub = CreateText(rt, font, sub, 12, TextAnchor.MiddleCenter, new Color(0.98f, 0.90f, 0.72f, 0.92f));
             tSub.raycastTarget = false;
-            SetOffsets(tSub.rectTransform, 6f, 4f, 6f, diameter * 0.56f);
+            SetOffsets(tSub.rectTransform, 6f, 10f, 6f, diameter * 0.48f);
 
             imgOut = img;
             rtOut = rt;
             return img.gameObject.AddComponent<HoldButtonHandler>();
         }
 
-        private void CreateCircleTapButton(Transform parent, Font font, string title, Vector2 pos, float diameter, Color bg, Action onClick)
+        private Button CreateCircleTapButton(Transform parent, Font font, string title, Vector2 pos, float diameter, Color bg, Action onClick)
         {
             var img = CreateImage(parent, "CircleTap_" + title, _circleSprite, bg);
             var rt = img.rectTransform;
@@ -1166,6 +1294,7 @@ namespace RiverMarch.Mobile
             tMain.fontStyle = FontStyle.Bold;
             tMain.raycastTarget = false;
             SetOffsets(tMain.rectTransform, 4f, 4f, 4f, 4f);
+            return btn;
         }
     }
 

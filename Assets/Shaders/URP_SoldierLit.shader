@@ -90,11 +90,14 @@ Shader "RiverMarch/URP_SoldierLit"
                 return OUT;
             }
 
-            half3 EvalDirectPBR(half3 albedo, half metallic, half smoothness, half3 nWS, half3 vWS, Light light)
+            half3 EvalDirectPBR(half3 albedo, half metallic, half smoothness, half skinMask, half3 nWS, half3 vWS, Light light)
             {
                 half3 lDir = normalize(light.direction);
                 half3 hDir = normalize(lDir + vWS);
-                half ndl = saturate(dot(nWS, lDir));
+                half rawNdl = dot(nWS, lDir);
+                half ndl = saturate(rawNdl);
+                half wrap = 0.34h * skinMask;
+                half ndlDiff = saturate((rawNdl + wrap) / (1.0h + wrap));
                 half ndh = saturate(dot(nWS, hDir));
                 half ndv = max(dot(nWS, vWS), 0.001h);
 
@@ -110,8 +113,13 @@ Shader "RiverMarch/URP_SoldierLit"
 
                 half3 spec = (D * G * F) / max(4.0h * ndv * ndl, 0.001h);
                 half3 kd = (1.0h - F) * (1.0h - metallic);
-                half3 rad = light.color * (light.distanceAttenuation * light.shadowAttenuation);
-                return (kd * albedo / PI + spec) * rad * ndl;
+                half shadow = light.shadowAttenuation;
+                half softShadow = lerp(shadow, max(shadow, 0.22h), skinMask * 0.55h);
+                half3 rad = light.color * (light.distanceAttenuation * shadow);
+                half3 radDiff = light.color * (light.distanceAttenuation * softShadow);
+                half term = abs(rawNdl - 0.08h);
+                half3 sss = half3(0.85h, 0.28h, 0.16h) * (exp(-term * term * 7.5h) * skinMask * 0.36h);
+                return kd * (albedo / PI) * (ndlDiff + sss) * radDiff + spec * rad * ndl;
             }
 
             half4 frag(Varyings IN) : SV_Target
@@ -169,20 +177,22 @@ Shader "RiverMarch/URP_SoldierLit"
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
                 Light mainLight = GetMainLight(shadowCoord);
                 mainLight.shadowAttenuation *= SampleRiverMarchCloudShadow(IN.positionWS);
-                half3 col = EvalDirectPBR(alb, metallic, smoothness, nWS, vWS, mainLight);
+                half skinMask = smoothstep(0.45h, 0.65h, mask.b);
+                half3 col = EvalDirectPBR(alb, metallic, smoothness, skinMask, nWS, vWS, mainLight);
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint pixelLightCount = GetAdditionalLightsCount();
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light al = GetAdditionalLight(lightIndex, IN.positionWS);
-                    col += EvalDirectPBR(alb, metallic, smoothness, nWS, vWS, al);
+                    col += EvalDirectPBR(alb, metallic, smoothness, skinMask, nWS, vWS, al);
                 LIGHT_LOOP_END
                 #endif
 
                 // Ambient SH + selective metallic IBL reflection with deterministic sky/ground hemisphere fallback
                 // (prevents weathered iron lamellar from crushing to black in shadowed areas or low-intensity probes)
                 half3 sh = SampleSH(nWS);
-                half3 diffAmbient = sh * alb * (1.0h - metallic * 0.55h) * ao;
+                half3 faceWarmAo = lerp(half3(ao, ao, ao), pow(max(half3(ao, ao, ao), 0.001h), half3(0.62h, 0.88h, 1.04h)), skinMask * 0.65h);
+                half3 diffAmbient = sh * alb * (1.0h - metallic * 0.55h) * faceWarmAo * lerp(1.0h, 1.14h, skinMask);
                 half3 rDir = reflect(-vWS, nWS);
                 half3 env = GlossyEnvironmentReflection(rDir, 1.0h - smoothness, ao);
                 half3 hemiRefl = lerp(half3(0.18h, 0.16h, 0.13h), half3(0.46h, 0.48h, 0.50h), saturate(rDir.y * 0.5h + 0.5h));
@@ -196,9 +206,10 @@ Shader "RiverMarch/URP_SoldierLit"
                 half rimUp = saturate(nWS.y * 0.5h + 0.5h);
                 col += _RimColor.rgb * (_RimColor.a * fres * rimUp * ao);
 
-                // Smooth hit-flash (FP16-safe)
+                // Pure-white hit-flash emission boost (0.07s sharp decay, FP16-safe)
                 half flash = saturate((half)_SoldierData.z);
-                col = lerp(col, half3(1.55h, 1.38h, 1.12h), flash * 0.78h);
+                col = lerp(col, half3(2.35h, 2.35h, 2.35h), flash * 0.86h);
+                col += flash * half3(0.45h, 0.45h, 0.48h) * (0.25h + fres * 0.75h);
 
                 col = min(max(col, half3(0.0h, 0.0h, 0.0h)), half3(12.0h, 12.0h, 12.0h));
                 col = ApplyRiverMarchFog(col, IN.positionWS);

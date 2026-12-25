@@ -4,6 +4,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
     {
         _SplatMap ("Splat Map (R=Dirt G=Grass B=Rock A=Pebble)", 2D) = "green" {}
         _WorldSize ("Terrain World Size", Float) = 200.0
+        _PaletteMix ("Painted battlefield", Range(0,1)) = 0
         _WaterLevel ("Water Level Y", Float) = -0.18
 
         _DirtAlbedo ("Dirt Albedo", 2D) = "white" {}
@@ -50,6 +51,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "RiverMarchAtmosphere.hlsl"
+            #include "RiverMarchMeadow.hlsl"
 
             TEXTURE2D(_SplatMap);    SAMPLER(sampler_SplatMap);
             TEXTURE2D(_DirtAlbedo);  SAMPLER(sampler_DirtAlbedo);
@@ -61,8 +63,13 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
             TEXTURE2D(_PebbleAlbedo);SAMPLER(sampler_PebbleAlbedo);
             TEXTURE2D(_PebbleNormal);SAMPLER(sampler_PebbleNormal);
 
+            // Global weather uniforms driven by WeatherManager
+            float _GlobalSnow;
+            float _GlobalWetness;
+
             CBUFFER_START(UnityPerMaterial)
                 float _WorldSize;
+                float _PaletteMix;
                 float _WaterLevel;
                 half4 _DirtTint;
                 float _DirtTile;
@@ -88,6 +95,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
+                half3 meadow      : TEXCOORD3;
                 float2 uv         : TEXCOORD2;
             };
 
@@ -97,6 +105,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 VertexPositionInputs pos = GetVertexPositionInputs(IN.positionOS.xyz);
                 OUT.positionCS = pos.positionCS;
                 OUT.positionWS = pos.positionWS;
+                OUT.meadow = RMMeadow(pos.positionWS.xz * 3.5, 1-smoothstep(_WaterLevel, _WaterLevel+1.4, pos.positionWS.y));
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.uv = IN.uv;
                 return OUT;
@@ -175,6 +184,14 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 float3 nFlatWS = normalize(tWS * nFlatTS.x + bWS * nFlatTS.y + nGeo * nFlatTS.z);
                 float3 nRockWS = SampleTriplanarRockNormalWS(posWS, nGeo, _RockTile);
                 float3 normalWS = normalize(lerp(nFlatWS, nRockWS, saturate(w.b)));
+                // Grounded cinematic Three Kingdoms palette (no neon spring-emerald!)
+                half3 palette = half3(.44,.36,.25) * w.r + half3(.24,.31,.16) * w.g
+                              + half3(.34,.33,.31) * w.b + half3(.46,.42,.35) * w.a;
+                // Keep real PBR albedo & normal detail dominant so soil, pebbles, grass & rock read crisp up close!
+                float texKeep = saturate(_PaletteMix * 0.34);
+                albedo = lerp(albedo, palette, texKeep);
+                albedo = lerp(albedo, IN.meadow, .22h * w.g * texKeep);
+                normalWS = normalize(lerp(normalWS, nGeo, saturate(_PaletteMix * 0.28)));
 
                 // Procedural wagon wheel ruts & churned mud track along the central loess road (matches BattleTerrainHeight.SampleRoadCenterX!)
                 float roadCenterX = sin((posWS.z + 2.0) * 0.042) * 3.8;
@@ -186,15 +203,35 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 float centerWear = (1.0 - smoothstep(0.2, 1.5, abs(roadOff))) * inRoad * 0.14;
                 albedo *= (1.0 - ruts * 0.28 - centerWear);
 
-                // Large-scale painterly dry-autumn / earth patch variation across the valley
-                float macro = 0.88 + 0.20 * sin(posWS.x * 0.037 + cos(posWS.z * 0.041));
-                albedo *= macro;
+                // Multi-octave Petalwake / Ghibli sunlit meadow breakup + synchronized rolling wind-wave sheen
+                float m1 = sin(posWS.x * 0.031 + cos(posWS.z * 0.037) * 1.4) * 0.5 + 0.5;
+                float m2 = sin(posWS.x * 0.095 - posWS.z * 0.083 + sin(posWS.x * 0.045) * 1.8) * 0.5 + 0.5;
+                float m3 = sin(posWS.x * 0.27 + posWS.z * 0.23) * 0.5 + 0.5;
+                float patchMix = m1 * 0.52 + m2 * 0.33 + m3 * 0.15;
+                float gustPhase = dot(posWS.xz, normalize(float2(0.88, 0.47))) * 0.095 - _Time.y * 1.785;
+                float gustWave = smoothstep(0.25, 0.88, sin(gustPhase + sin(posWS.x * 0.04 - posWS.z * 0.05) * 1.6) * 0.5 + 0.5);
+                half3 warmMeadow = half3(1.02h, 0.96h, 0.74h);
+                half3 coolHollow = half3(0.70h, 0.78h, 0.68h);
+                half3 dryOchre   = half3(0.96h, 0.84h, 0.58h);
+                half3 painterlyTint = lerp(coolHollow, warmMeadow, (half)patchMix);
+                painterlyTint = lerp(painterlyTint, dryOchre, (half)(smoothstep(0.52, 0.86, m2) * 0.48 * w.g));
+                painterlyTint *= (1.0h + (half)(gustWave * 0.08 * w.g));
+                // Subtle trampled muddy earth variation even across wide grassy flats
+                float mudPatch = smoothstep(0.68, 0.90, m1 * 0.55 + m3 * 0.45) * w.g;
+                albedo = lerp(albedo, cDirt * half3(0.86h, 0.78h, 0.66h), (half)(mudPatch * 0.52));
+                albedo *= painterlyTint;
 
-                // Darken & gloss damp shoreline riverbanks near water level (plus slight damp sheen inside wagon ruts)
+                // Darken & gloss damp shoreline riverbanks near water level (plus global rain wetness & wagon ruts)
                 float wetness = 1.0 - smoothstep(_WaterLevel - 0.15, _WaterLevel + 0.58, posWS.y);
-                wetness = saturate(wetness * (w.a * 1.45 + 0.40) + ruts * 0.22);
-                albedo *= lerp(1.0, 0.50, wetness);
-                half smoothness = lerp(0.10, 0.76, wetness);
+                wetness = saturate(wetness * (w.a * 1.45 + 0.40) + ruts * 0.22 + saturate(_GlobalWetness) * 0.72);
+                half snowAmt = saturate((half)_GlobalSnow);
+                half upDot = saturate((half)dot(normalWS, float3(0, 1, 0)));
+                half snowMask = smoothstep(lerp(1.02h, 0.36h, snowAmt) - 0.16h, lerp(1.02h, 0.36h, snowAmt) + 0.16h, upDot) * smoothstep(0.01h, 0.18h, snowAmt);
+                wetness *= (1.0 - (float)snowMask * 0.9);
+                albedo *= lerp(1.0, 0.54, wetness);
+                albedo = lerp(albedo, half3(0.92h, 0.95h, 1.0h), snowMask);
+                half smoothness = lerp(0.10, 0.78, wetness);
+                smoothness = lerp(smoothness, 0.28h, snowMask);
 
                 // SSAO + URP 17 Forward+ cluster light setup
                 InputData inputData = (InputData)0;
@@ -213,9 +250,11 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
 
                 float4 shadowCoord = TransformWorldToShadowCoord(posWS);
                 Light mainLight = GetMainLight(shadowCoord);
-                half ndl = saturate(dot(normalWS, mainLight.direction));
+                half ndlRaw = dot(normalWS, mainLight.direction);
+                half ndlToon = smoothstep(0.02h, 0.38h, ndlRaw) * 0.62h + smoothstep(0.42h, 0.82h, ndlRaw) * 0.38h;
+                half ndl = lerp(saturate(ndlRaw), ndlToon, 0.55h);
                 half mainAtten = mainLight.shadowAttenuation * cloudSh * directAO;
-                half3 direct = albedo * mainLight.color * (ndl * mainAtten);
+                half3 direct = albedo * mainLight.color * (ndl * mainAtten * 0.85h);
 
                 float3 halfVec = normalize(mainLight.direction + viewDir);
                 half spec = pow(max(saturate(dot(normalWS, halfVec)), 0.0001), lerp(14.0, 96.0, smoothness)) * smoothness * 0.45 * mainAtten;
@@ -235,7 +274,9 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                     LIGHT_LOOP_END
                 #endif
 
-                half3 ambient = SampleSH(normalWS) * albedo * indirectAO;
+                // Grounded mineral slate shadow fill (deep rich contrast, zero pastel washout)
+                half3 skyTint = lerp(half3(0.46h, 0.54h, 0.64h), half3(0.98h, 0.95h, 0.86h), (ndl * mainAtten) * 0.68h + 0.32h);
+                half3 ambient = SampleSH(normalWS) * albedo * skyTint * indirectAO * 0.76h;
                 if (wetness > 0.02)
                 {
                     half3 refl = GlossyEnvironmentReflection(reflect(-viewDir, normalWS), 1.0 - smoothness, indirectAO);

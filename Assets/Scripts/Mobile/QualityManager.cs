@@ -58,35 +58,61 @@ namespace RiverMarch.Mobile
             int targetFps;
             int msaa;
 
+            bool isWorldMap = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "WorldMap";
             switch (tier)
             {
                 case MobileQualityTier.Low:
                     targetFps = 30;
                     renderScale = 0.80f;
-                    shadowDist = 18f;
+                    shadowDist = isWorldMap ? 70f : 24f;
                     msaa = 1;
                     break;
                 case MobileQualityTier.Medium:
                     targetFps = 60;
                     renderScale = 0.92f;
-                    shadowDist = 35f;
-                    msaa = 2;
+                    shadowDist = isWorldMap ? 120f : 40f;
+                    msaa = 1;
                     break;
                 case MobileQualityTier.High:
                     targetFps = 60;
-                    renderScale = 1.0f;
-                    shadowDist = 68f;
-                    msaa = 2;
+                    renderScale = Application.isMobilePlatform ? 0.99f : 1.0f;
+                    shadowDist = isWorldMap ? 175f : 58f;
+                    msaa = 1;
                     break;
                 default:
                     targetFps = 60;
-                    renderScale = 1.15f;
-                    shadowDist = 92f;
-                    msaa = 4;
+                    renderScale = Application.isMobilePlatform ? 0.99f : 1.0f;
+                    shadowDist = isWorldMap ? 220f : 76f;
+                    msaa = 1;
                     break;
             }
 
             Application.targetFrameRate = targetFps;
+            var camera = Camera.main;
+            if (camera && camera.TryGetComponent<UniversalAdditionalCameraData>(out var data))
+            {
+                data.renderPostProcessing = true;
+                // Keep TAA on desktop High/Ultra; use crisp SMAA on mobile to stay sharp & avoid Vulkan TAA artifacts.
+                data.antialiasing = tier switch
+                {
+                    MobileQualityTier.Low => AntialiasingMode.FastApproximateAntialiasing,
+                    MobileQualityTier.Medium => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
+                    _ => Application.isMobilePlatform
+                        ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
+                        : AntialiasingMode.TemporalAntiAliasing
+                };
+                data.antialiasingQuality = AntialiasingQuality.High;
+                if (data.antialiasing == AntialiasingMode.TemporalAntiAliasing)
+                {
+                    ref var taa = ref data.taaSettings;
+                    taa.quality = tier == MobileQualityTier.Ultra ? TemporalAAQuality.VeryHigh : TemporalAAQuality.High;
+                    taa.baseBlendFactor = 0.82f;
+                    taa.jitterScale = 1.0f;
+                    taa.mipBias = 0.0f;
+                    taa.varianceClampScale = 0.85f;
+                    taa.contrastAdaptiveSharpening = tier == MobileQualityTier.Ultra ? 0.60f : 0.55f;
+                }
+            }
 
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
@@ -97,12 +123,63 @@ namespace RiverMarch.Mobile
                 {
                     MobileQualityTier.Low => 1,
                     MobileQualityTier.Medium => 2,
+                    MobileQualityTier.High when Application.isMobilePlatform => 2,
                     _ => 4
                 };
                 urp.supportsCameraDepthTexture = tier >= MobileQualityTier.Medium;
+                urp.supportsCameraOpaqueTexture = tier >= MobileQualityTier.High;
             }
 
+            ApplyVolumeTierOverrides(tier);
+
             OnTierChanged?.Invoke(tier);
+        }
+
+        private static void ApplyVolumeTierOverrides(MobileQualityTier tier)
+        {
+            var volumes = FindObjectsByType<Volume>();
+            Volume globalVol = null;
+            for (int i = 0; i < volumes.Length; i++)
+            {
+                if (volumes[i] != null && volumes[i].isGlobal && volumes[i].profile != null)
+                {
+                    globalVol = volumes[i];
+                    break;
+                }
+            }
+            if (globalVol == null) return;
+
+            var profile = globalVol.profile;
+            if (profile.TryGet<DepthOfField>(out var dof))
+            {
+                // Keep Depth of Field off for crisp top-down / tactical clarity.
+                dof.active = false;
+                dof.mode.Override(DepthOfFieldMode.Off);
+            }
+
+            if (profile.TryGet<MotionBlur>(out var mb))
+            {
+                mb.active = tier >= MobileQualityTier.High;
+                if (tier >= MobileQualityTier.High)
+                {
+                    mb.quality.Override(tier == MobileQualityTier.Ultra ? MotionBlurQuality.High : MotionBlurQuality.Medium);
+                    mb.intensity.Override(0.10f);
+                    mb.clamp.Override(0.02f);
+                }
+            }
+
+            if (profile.TryGet<ScreenSpaceReflectionVolumeSettings>(out var ssr))
+            {
+                bool enableSsr = tier >= MobileQualityTier.High && !Application.isMobilePlatform;
+                ssr.mode.Override(enableSsr
+                    ? ScreenSpaceReflectionVolumeSettings.ReflectionMode.OpaquesOnly
+                    : ScreenSpaceReflectionVolumeSettings.ReflectionMode.Disabled);
+            }
+
+            if (profile.TryGet<FilmGrain>(out var grain))
+            {
+                grain.active = false;
+            }
         }
 
         private void OnApplicationPause(bool pauseStatus)

@@ -15,15 +15,23 @@ namespace RiverMarch.Battle
         private static readonly int IdSunDir = Shader.PropertyToID("_AtmoSunDir");
         private static readonly int IdCloudParams = Shader.PropertyToID("_AtmoCloudParams");
 
-        [SerializeField] private Color fogCool = new(0.68f, 0.70f, 0.72f, 1f);
-        [SerializeField] private Color fogWarm = new(1.0f, 0.83f, 0.56f, 1f);
-        [SerializeField] private float fogDensity = 0.0062f;
-        [SerializeField] private float fogHeightBase = 1.5f;
-        [SerializeField] private float fogHeightFalloff = 0.072f;
-        [Range(0.2f, 0.95f)] [SerializeField] private float fogMaxOpacity = 0.78f;
+        [SerializeField] private Color fogCool = new(0.56f, 0.78f, 0.98f, 1f);
+        [SerializeField] private Color fogWarm = new(1.00f, 0.90f, 0.82f, 1f);
+        [SerializeField] private float fogDensity = 0.0026f;
+        [SerializeField] private float fogHeightBase = 4.0f;
+        [SerializeField] private float fogHeightFalloff = 0.028f;
+        [Range(0f, 0.95f)] [SerializeField] private float fogMaxOpacity = 0.78f;
         [SerializeField] private float cloudScale = 0.045f;
         [SerializeField] private float cloudSpeed = 0.085f;
         [Range(0f, 0.45f)] [SerializeField] private float cloudStrength = 0.15f;
+
+        public void Configure(float density, float maxOpacity, float clouds)
+        {
+            fogDensity = density;
+            fogMaxOpacity = maxOpacity;
+            cloudStrength = clouds;
+            Apply();
+        }
 
         private void OnEnable() => Apply();
         private void OnValidate() => Apply();
