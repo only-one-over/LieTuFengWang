@@ -185,12 +185,20 @@ namespace RiverMarch.Editor
 
         public static VolumeProfile CreateOrUpdateAAAProfile(string path)
         {
-            if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
-            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, path);
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (!profile)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
 
             T AddPersistent<T>() where T : VolumeComponent
             {
+                if (profile.TryGet<T>(out var existing) && existing)
+                {
+                    EditorUtility.SetDirty(existing);
+                    return existing;
+                }
                 var comp = profile.Add<T>(true);
                 comp.hideFlags = HideFlags.HideInHierarchy | HideFlags.HideInInspector;
                 // CRITICAL: Persist sub-asset inside the VolumeProfile file so components never serialize as {fileID: 0}!
@@ -238,8 +246,9 @@ namespace RiverMarch.Editor
             dof.gaussianMaxRadius.Override(0f);
             dof.highQualitySampling.Override(false);
 
-            // 6. Velocity-based Motion Blur (very subtle to keep panning and top-down view sharp)
+            // Avoid smearing weapon silhouettes on camera turns.
             var mb = AddPersistent<MotionBlur>();
+            mb.active = false;
             mb.mode.Override(MotionBlurMode.CameraAndObjects);
             mb.quality.Override(MotionBlurQuality.Medium);
             mb.intensity.Override(0.10f);
@@ -302,11 +311,11 @@ namespace RiverMarch.Editor
             urpCam.antialiasingQuality = AntialiasingQuality.High;
             ref var taa = ref urpCam.taaSettings;
             taa.quality = quality;
-            taa.baseBlendFactor = 0.82f;
+            taa.baseBlendFactor = 0.74f;
             taa.jitterScale = 1.0f;
             taa.mipBias = 0.0f;
             taa.varianceClampScale = 0.85f;
-            taa.contrastAdaptiveSharpening = 0.55f;
+            taa.contrastAdaptiveSharpening = 0.40f;
             EditorUtility.SetDirty(urpCam);
         }
 

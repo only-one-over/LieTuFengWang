@@ -47,6 +47,8 @@ namespace RiverMarch.Battle
             speedMult = Mathf.Clamp(speedMult, 0.80f, 1.40f);
         }
 
+        public CustomTroopDef Clone() => (CustomTroopDef)MemberwiseClone();
+
         public Color Tint => ColorValues[Mathf.Clamp(colorIndex, 0, ColorValues.Length - 1)];
 
         public void Save()
@@ -153,6 +155,8 @@ namespace RiverMarch.Battle
         public const int DefaultLegCount = 20;
         public const int DefaultBackCount = 16;
         public const int DefaultExtraBackCount = 3;
+
+        public CustomTroopDef Clone() => (CustomTroopDef)MemberwiseClone();
 
         public Color Tint => ColorValues[Mathf.Clamp(colorIndex, 0, ColorValues.Length - 1)];
 
@@ -269,7 +273,7 @@ namespace RiverMarch.Battle
 
         private static int PickHighestAllowedWeapon(WeaponArchetype arch, ItemTier maxT)
         {
-            int best = 1;
+            int best = arch == WeaponArchetype.Crossbow && maxT >= ItemTier.T2 ? 19 : 1;
             ItemTier bestT = ItemTier.T1;
             for (int i = 1; i < ModularGearCatalog.Weapons.Length; i++)
             {
@@ -529,6 +533,8 @@ namespace RiverMarch.Battle
                 personTier = Mathf.Clamp(personTier, 1, 3)
             };
             d.EnsureEquipDefaults();
+            // Applying a template seeds its default tier. Honour the tier chosen for this new slot.
+            d.personTier = Mathf.Clamp(personTier, 1, 3);
             d.EnsureLookDefaults();
             d.SyncFromEquipment(updateLook: true);
             Array.Resize(ref slots, slots.Length + 1);
@@ -540,8 +546,7 @@ namespace RiverMarch.Battle
         {
             Ensure();
             if (slots.Length >= MaxSlotCount || index < 0 || index >= slots.Length) return -1;
-            string json = JsonUtility.ToJson(slots[index]);
-            var copy = JsonUtility.FromJson<CustomTroopDef>(json);
+            var copy = slots[index] != null ? slots[index].Clone() : null;
             if (copy == null) return -1;
             copy.name = string.IsNullOrWhiteSpace(copy.name) ? $"兵种{slots.Length + 1}" : copy.name + "·改";
             copy.Clamp();
@@ -593,7 +598,7 @@ namespace RiverMarch.Battle
             var arr = new[]
             {
                 new CustomTroopDef { name = "圣冠重盾卫", branch = Branch.Infantry, templateKind = TroopKind.Guard,         colorIndex = 3, horseTintIndex = 3, personTier = 2 },
-                new CustomTroopDef { name = "圣冠狮心骑", branch = Branch.Cavalry,  templateKind = TroopKind.LiangRider,    colorIndex = 4, horseTintIndex = 4, personTier = 3 },
+                new CustomTroopDef { name = "圣冠狮心骑", branch = Branch.Cavalry,  templateKind = TroopKind.Tiger,    colorIndex = 4, horseTintIndex = 4, personTier = 3 },
                 new CustomTroopDef { name = "曜石重弩卫", branch = Branch.Archer,   templateKind = TroopKind.HeavyCrossbow, colorIndex = 2, horseTintIndex = 2, personTier = 2 },
                 new CustomTroopDef { name = "绯岚流云骑", branch = Branch.Cavalry,  templateKind = TroopKind.WhiteHorse,    colorIndex = 1, horseTintIndex = 1, personTier = 3 },
             };

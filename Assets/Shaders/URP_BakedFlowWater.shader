@@ -55,6 +55,7 @@ Shader "RiverMarch/URP_BakedFlowWater"
             // Global dynamic ripple array (kept OUTSIDE UnityPerMaterial to preserve SRP Batcher compatibility!)
             float4 _RipplePoints[8]; // xy = world XZ, z = trigger time, w = strength
             int _RippleCount;
+            float _StrategicBlend;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _WaterDataBounds;
@@ -110,15 +111,16 @@ Shader "RiverMarch/URP_BakedFlowWater"
                 half4 waterData = SAMPLE_TEXTURE2D(_WaterDataMap, sampler_WaterDataMap, dataUV);
 
                 half shoreSdf = waterData.b; // 0 = shore, 1 = deep water
-                half pierSdf  = waterData.a; // 0 = bridge pier/dock, 1 = open water
-                half edgeSdf  = min(shoreSdf, pierSdf);
+                // Pier masks include old bridge footprints. Restrict wakes to the bank so
+                // detached square patches cannot appear over deep water.
+                half pierWake = (1.0h - smoothstep(.03h, .26h, waterData.a)) * (1.0h - smoothstep(.08h, .32h, shoreSdf));
+                half edgeSdf = shoreSdf;
 
                 // Decode river tangent flow vector from RG; zero-magnitude in lakes/open sea
                 float2 flowDir = (float2)waterData.rg * 2.0 - 1.0;
                 float flowLen = length(flowDir);
                 bool inRiver = flowLen > 0.08;
                 float2 nFlowDir = inRiver ? (flowDir / flowLen) : float2(1.0, 0.0);
-                float2 perpDir = float2(-nFlowDir.y, nFlowDir.x);
 
                 // Low-freq spatial phase jitter eliminates synchronized texture pulsing along rivers
                 float jitter = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, posWS.xz * 0.055).r * 0.75;
@@ -126,32 +128,31 @@ Shader "RiverMarch/URP_BakedFlowWater"
                 float phase1 = frac(t * _FlowSpeed + jitter + 0.5);
                 float dualBlend = abs(2.0 * phase0 - 1.0);
 
-                // Build curve-aligned stretched UV (elongated along river flow direction, tighter across bank width!)
-                float along = dot(posWS.xz, nFlowDir);
-                float across = dot(posWS.xz, perpDir);
-                float2 baseUv = inRiver
-                    ? float2(along * (_WaveTile * 0.42), across * (_WaveTile * 1.48))
-                    : posWS.xz * (_WaveTile * 0.85);
-
-                float2 flowUv0 = baseUv - float2(phase0 * _FlowStrength * (inRiver ? 1.8 : 0.25), inRiver ? 0.0 : t * 0.04);
-                half3 n0 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, flowUv0), 0.36);
-
-                half3 normalTS = n0;
+                // Advect a fixed world projection. Rotating the projection about the map origin
+                // stretched the ripples at bends and made bridge crossings shimmer.
+                float2 baseUv = posWS.xz * _WaveTile;
+                float2 drift = lerp(float2(.18, .24), nFlowDir, smoothstep(.08, .55, flowLen)) * _FlowStrength;
+                float2 flowUv0 = baseUv - phase0 * drift;
+                float2 flowUv1 = baseUv - phase1 * drift + float2(.37, .61);
+                half3 normalTS = half3(0, 0, 1);
                 if (lodDetail > 0.05h)
                 {
-                    float2 flowUv1 = baseUv - float2(phase1 * _FlowStrength * (inRiver ? 1.8 : 0.25), inRiver ? 0.0 : -t * 0.03) + float2(0.37, 0.61);
-                    half3 n1 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, flowUv1), 0.36);
-                    normalTS = normalize(lerp(n0, lerp(n0, n1, (half)dualBlend), lodDetail));
+                    half3 n0 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, flowUv0), .58);
+                    half3 n1 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, flowUv1), .58);
+                    normalTS.xy = lerp(n0.xy, n1.xy, (half)dualBlend) * lodDetail;
                 }
 
                 // Dual-phase foam/flow streak noise aligned with river tangent
                 float foamN0 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, flowUv0 * 0.85).r;
-                float foamN1 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, flowUv0 * 0.85 + float2(0.41, 0.29) - float2(phase1 * 0.6, 0.0)).r;
+                float foamN1 = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, flowUv1 * 0.85).r;
                 half flowNoise = (half)lerp(foamN0, foamN1, dualBlend);
 
                 // Water depth gradient (Tiffany aqua shallows -> calm sea blue deep)
-                half depthCurve = smoothstep(0.0h, 0.85h, shoreSdf);
-                half3 baseCol = lerp(_ShallowColor.rgb, _DeepColor.rgb, depthCurve);
+                half depthCurve = smoothstep(0.0h, .86h, shoreSdf + (flowNoise - .5h) * .075h);
+                half3 shallows = lerp(_ShallowColor.rgb, half3(.145h, .343h, .253h), .79h);
+                half3 channel = lerp(_DeepColor.rgb, half3(.027h, .121h, .173h), .84h);
+                half3 baseCol = lerp(shallows, channel, depthCurve);
+                baseCol *= .88h + .24h * flowNoise + .06h * (half)jitter;
 
                 // Shallow-water dual-scrolling cartoon caustics (automatically faded out at far overview LOD!)
                 if (lodDetail > 0.05h && shoreSdf < 0.72h)
@@ -162,14 +163,15 @@ Shader "RiverMarch/URP_BakedFlowWater"
                     half cB = SAMPLE_TEXTURE2D(_CausticsTex, sampler_CausticsTex, cUvB).r;
                     half shallowMask = pow(max(1.0h - shoreSdf, 0.0001h), 1.8h);
                     half caust = smoothstep(0.46h, 0.82h, min(cA, cB) * 1.45h) * shallowMask * lodDetail;
-                    baseCol += half3(0.48h, 0.90h, 0.95h) * (caust * _CausticsStrength);
+                    baseCol += half3(.24h, .39h, .36h) * (caust * _CausticsStrength);
                 }
 
-                // SDF Shoreline & Bridge Pier Dynamic Foam (zero mid-river white blobs!)
+                // Break up the contact rim and fade narrow details in the overview.
                 half edgeNoise = (flowNoise - 0.5h) * 0.09h;
                 half perturbedEdge = edgeSdf + edgeNoise;
                 float shoreWave = sin((float)perturbedEdge * _WaveFreq - t * _WaveSpeed) * 0.5 + 0.5;
-                half thinContact = 1.0h - smoothstep(0.0h, 0.085h, edgeSdf);
+                half thinContact = (1.0h - smoothstep(.0h, .065h, max(.0h, perturbedEdge))) *
+                    smoothstep(.24h, .72h, flowNoise + (half)jitter * .25h);
                 half breathingRing = (1.0h - smoothstep(0.0h, _FoamThreshold, perturbedEdge))
                                    * smoothstep(0.48h, 0.74h, (half)shoreWave * (0.65h + 0.55h * flowNoise));
                 // Delicate stretched flow highlights strictly inside flowing rivers (never wide white patches!)
@@ -177,7 +179,8 @@ Shader "RiverMarch/URP_BakedFlowWater"
                     ? smoothstep(0.72h, 0.88h, flowNoise * (0.60h + 0.40h * saturate(normalTS.y + 0.5h))) * 0.22h * smoothstep(0.06h, 0.30h, edgeSdf) * lodDetail
                     : 0.0h;
 
-                half foamMask = saturate(max(thinContact * (0.82h + 0.18h * flowNoise), breathingRing * 0.88h) + flowStreak);
+                half foamMask = saturate((thinContact * .35h + breathingRing * .16h + pierWake * .14h)
+                    * (.56h + .44h * lodDetail) + flowStreak * .52h);
 
                 // Module 3: Local expanding dynamic ripples (ship docking / troop bridge crossing)
                 half rippleFoam = 0.0h;
@@ -201,7 +204,7 @@ Shader "RiverMarch/URP_BakedFlowWater"
                     }
                 }
                 foamMask = saturate(foamMask + rippleFoam * 0.85h);
-                baseCol = lerp(baseCol, _FoamColor.rgb, foamMask);
+                baseCol = lerp(baseCol, _FoamColor.rgb * half3(.81h, .89h, .84h), foamMask);
 
                 // Lighting + Cloud Shadow Cookie + Schlick Fresnel Sky Reflection
                 float3 normalWS = normalize(float3(normalTS.x, 1.0, normalTS.y));
@@ -217,12 +220,22 @@ Shader "RiverMarch/URP_BakedFlowWater"
                 half ndl = saturate((half)dot(normalWS, mainLight.direction));
                 half ndv = saturate((half)dot(normalWS, viewDir));
                 half fresnel = 0.04h + 0.96h * pow(max(1.0h - ndv, 0.0001h), 5.0h);
-                half spec = pow(max((half)saturate(dot(normalWS, halfVec)), 0.0001h), 92.0h) * 0.68h;
+                half spec = pow(max((half)saturate(dot(normalWS, halfVec)), 0.0001h), 78.0h) * .38h;
 
                 half shadowMul = lerp(0.84h, 1.0h, saturate(mainLight.shadowAttenuation));
                 half3 col = baseCol * (mainLight.color * (0.74h + 0.26h * ndl) * shadowMul * 0.90h + half3(0.14h, 0.18h, 0.24h));
-                col = lerp(col, _SkyReflColor.rgb, saturate(fresnel * 0.48h));
+                col = lerp(col, _SkyReflColor.rgb, saturate(.08h + fresnel * .37h + normalTS.y * .22h));
                 col += mainLight.color * spec * mainLight.shadowAttenuation;
+
+                // Harmonize ocean & rivers into antique cartographic slate-teal in zoomed-out strategic realm view
+                half strat = saturate((half)_StrategicBlend);
+                if (strat > 0.005h)
+                {
+                    half3 atlasSea = lerp(half3(0.24h, 0.37h, 0.42h), half3(0.12h, 0.21h, 0.28h), depthCurve);
+                    half coastHighlight = (1.0h - smoothstep(0.0h, 0.12h, shoreSdf)) * 0.16h;
+                    atlasSea += half3(0.16h, 0.14h, 0.10h) * coastHighlight;
+                    col = lerp(col, atlasSea, strat * 0.68h);
+                }
 
                 col = MixFog(min(col, half3(5.0h, 5.0h, 5.0h)), IN.fogFactor);
                 return half4(col, 1.0h);

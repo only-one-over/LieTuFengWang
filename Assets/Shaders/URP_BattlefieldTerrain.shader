@@ -96,6 +96,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
                 half3 meadow      : TEXCOORD3;
+                float2 patches    : TEXCOORD4;
                 float2 uv         : TEXCOORD2;
             };
 
@@ -105,6 +106,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 VertexPositionInputs pos = GetVertexPositionInputs(IN.positionOS.xyz);
                 OUT.positionCS = pos.positionCS;
                 OUT.positionWS = pos.positionWS;
+                OUT.patches = float2(RMNoise(pos.positionWS.xz * .039 + 7), RMNoise(pos.positionWS.xz * .091 - 4));
                 OUT.meadow = RMMeadow(pos.positionWS.xz * 3.5, 1-smoothstep(_WaterLevel, _WaterLevel+1.4, pos.positionWS.y));
                 OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
                 OUT.uv = IN.uv;
@@ -152,12 +154,13 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 half3 nDirt = UnpackNormalScale(SAMPLE_TEXTURE2D(_DirtNormal, sampler_DirtNormal, uvD1), _BumpScale);
 
                 float2 uvG1 = posWS.xz * _GrassTile;
-                float2 uvG2 = posWS.xz * (_GrassTile * 0.23) + float2(8.1, 4.3);
+                float2 uvG2 = float2(posWS.x * .8 - posWS.z * .6, posWS.x * .6 + posWS.z * .8)
+                    * (_GrassTile * .36) + float2(8.1, 4.3);
                 half3 cGrass = lerp(
                     SAMPLE_TEXTURE2D(_GrassAlbedo, sampler_GrassAlbedo, uvG1).rgb,
                     SAMPLE_TEXTURE2D(_GrassAlbedo, sampler_GrassAlbedo, uvG2).rgb,
-                    0.40) * _GrassTint.rgb;
-                half3 nGrass = UnpackNormalScale(SAMPLE_TEXTURE2D(_GrassNormal, sampler_GrassNormal, uvG1), _BumpScale);
+                    0.32) * _GrassTint.rgb;
+                half3 nGrass = UnpackNormalScale(SAMPLE_TEXTURE2D(_GrassNormal, sampler_GrassNormal, uvG1), _BumpScale * .54h);
 
                 half3 cRock = SampleTriplanarRock(posWS, abs(nGeo), _RockTile) * _RockTint.rgb;
                 // Subtle horizontal sedimentary rock strata shading across distant cliffs
@@ -179,7 +182,8 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 // Safe world tangent frame for planar layers (dirt, grass, pebble), blended with true world-space rock normal
                 float3 refAxis = abs(nGeo.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.0, 1.0);
                 float3 tWS = normalize(refAxis - nGeo * dot(nGeo, refAxis));
-                float3 bWS = normalize(cross(nGeo, tWS));
+                // Planar UVs run along +X and +Z.
+                float3 bWS = normalize(cross(tWS, nGeo));
                 half3 nFlatTS = normalize(nDirt * w.r + nGrass * w.g + nPebble * w.a + half3(0, 0, 0.001h));
                 float3 nFlatWS = normalize(tWS * nFlatTS.x + bWS * nFlatTS.y + nGeo * nFlatTS.z);
                 float3 nRockWS = SampleTriplanarRockNormalWS(posWS, nGeo, _RockTile);
@@ -187,38 +191,41 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 // Grounded cinematic Three Kingdoms palette (no neon spring-emerald!)
                 half3 palette = half3(.44,.36,.25) * w.r + half3(.24,.31,.16) * w.g
                               + half3(.34,.33,.31) * w.b + half3(.46,.42,.35) * w.a;
-                // Keep real PBR albedo & normal detail dominant so soil, pebbles, grass & rock read crisp up close!
-                float texKeep = saturate(_PaletteMix * 0.34);
-                albedo = lerp(albedo, palette, texKeep);
-                albedo = lerp(albedo, IN.meadow, .22h * w.g * texKeep);
-                normalWS = normalize(lerp(normalWS, nGeo, saturate(_PaletteMix * 0.28)));
+                // Suppress fine grain under the formation while preserving soil, ruts and exposed rock.
+                half painted = saturate(_PaletteMix);
+                half distant = smoothstep(14.0, 64.0, distance(_WorldSpaceCameraPos, posWS));
+                albedo = lerp(albedo, palette, painted * lerp(.10h, .32h, distant));
+                half3 meadow = IN.meadow * half3(.81h, .87h, 1.05h) + half3(.006h, .003h, .024h);
+                albedo = lerp(albedo, meadow, (.29h + painted * .18h) * w.g);
+                normalWS = normalize(lerp(normalWS, nGeo, painted * (.09h + distant * .40h)));
 
                 // Procedural wagon wheel ruts & churned mud track along the central loess road (matches BattleTerrainHeight.SampleRoadCenterX!)
                 float roadCenterX = sin((posWS.z + 2.0) * 0.042) * 3.8;
                 float roadOff = posWS.x - roadCenterX;
                 float inRoad = smoothstep(0.32, 0.78, w.r) * (1.0 - smoothstep(28.0, 48.0, abs(posWS.z)));
-                float rutL = 1.0 - smoothstep(0.10, 0.44, abs(roadOff + 1.18));
-                float rutR = 1.0 - smoothstep(0.10, 0.44, abs(roadOff - 1.18));
+                roadOff += (IN.patches.y - .5) * .36 + nDirt.x * .065;
+                float rutL = 1.0 - smoothstep(0.08, 0.34, abs(roadOff + 1.18));
+                float rutR = 1.0 - smoothstep(0.08, 0.34, abs(roadOff - 1.18));
                 float ruts = max(rutL, rutR) * inRoad;
                 float centerWear = (1.0 - smoothstep(0.2, 1.5, abs(roadOff))) * inRoad * 0.14;
                 albedo *= (1.0 - ruts * 0.28 - centerWear);
 
                 // Multi-octave Petalwake / Ghibli sunlit meadow breakup + synchronized rolling wind-wave sheen
                 float m1 = sin(posWS.x * 0.031 + cos(posWS.z * 0.037) * 1.4) * 0.5 + 0.5;
-                float m2 = sin(posWS.x * 0.095 - posWS.z * 0.083 + sin(posWS.x * 0.045) * 1.8) * 0.5 + 0.5;
-                float m3 = sin(posWS.x * 0.27 + posWS.z * 0.23) * 0.5 + 0.5;
+                float m2 = IN.patches.x;
+                float m3 = IN.patches.y;
                 float patchMix = m1 * 0.52 + m2 * 0.33 + m3 * 0.15;
                 float gustPhase = dot(posWS.xz, normalize(float2(0.88, 0.47))) * 0.095 - _Time.y * 1.785;
                 float gustWave = smoothstep(0.25, 0.88, sin(gustPhase + sin(posWS.x * 0.04 - posWS.z * 0.05) * 1.6) * 0.5 + 0.5);
-                half3 warmMeadow = half3(1.02h, 0.96h, 0.74h);
-                half3 coolHollow = half3(0.70h, 0.78h, 0.68h);
-                half3 dryOchre   = half3(0.96h, 0.84h, 0.58h);
+                half3 warmMeadow = half3(.99h, .98h, .89h);
+                half3 coolHollow = half3(.68h, .83h, .97h);
+                half3 dryOchre   = half3(1.02h, .88h, .69h);
                 half3 painterlyTint = lerp(coolHollow, warmMeadow, (half)patchMix);
                 painterlyTint = lerp(painterlyTint, dryOchre, (half)(smoothstep(0.52, 0.86, m2) * 0.48 * w.g));
                 painterlyTint *= (1.0h + (half)(gustWave * 0.08 * w.g));
                 // Subtle trampled muddy earth variation even across wide grassy flats
                 float mudPatch = smoothstep(0.68, 0.90, m1 * 0.55 + m3 * 0.45) * w.g;
-                albedo = lerp(albedo, cDirt * half3(0.86h, 0.78h, 0.66h), (half)(mudPatch * 0.52));
+                albedo = lerp(albedo, cDirt * half3(0.86h, 0.78h, 0.66h), (half)(mudPatch * 0.34));
                 albedo *= painterlyTint;
 
                 // Darken & gloss damp shoreline riverbanks near water level (plus global rain wetness & wagon ruts)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace RiverMarch.Battle
@@ -26,6 +27,45 @@ namespace RiverMarch.Battle
         public WeaponMovesetKind kind = WeaponMovesetKind.OneHandBlade;
         public string displayName = "单手剑";
         public AnimatorOverrideController overrideController;
+
+        private Dictionary<string, float> _durations;
+        private AnimatorOverrideController _indexedController;
+
+        public float ClipSeconds(string state, float fallback)
+        {
+            if (!overrideController || string.IsNullOrEmpty(state)) return fallback;
+            if (_durations == null || _indexedController != overrideController)
+            {
+                _indexedController = overrideController;
+                var clips = new List<KeyValuePair<AnimationClip, AnimationClip>>(overrideController.overridesCount);
+                overrideController.GetOverrides(clips);
+                _durations = new Dictionary<string, float>(clips.Count, StringComparer.Ordinal);
+                foreach (var slot in clips)
+                {
+                    if (!slot.Key || !slot.Value || slot.Value.length <= .01f) continue;
+                    string key = slot.Key.name;
+                    if (key.StartsWith("_slot_", StringComparison.Ordinal))
+                        _durations[key.Substring(6)] = slot.Value.length;
+                }
+            }
+            return _durations.TryGetValue(state, out float seconds) ? seconds : fallback;
+        }
+
+        // Keep workshop trials and NPC contact frames on the same clock.
+        internal float ActionRate(string state, float windup, bool bolt)
+        {
+            if (state == "bow_fire")
+                return Mathf.Clamp(ClipSeconds(state, .32f) / (bolt ? .36f : .29f), .7f, 3f);
+            if (windup <= 0f) return 1f;
+            if (state == "bow_draw")
+                return Mathf.Clamp(ClipSeconds(state, .52f) / windup, .42f, 2.7f);
+            if (state is "right" or "left" or "up" or "down" or "heavy" or "spear_thrust")
+            {
+                float contact = Mathf.Lerp(contactStart, contactEnd, .5f);
+                return Mathf.Clamp(ClipSeconds(state, .76f) * contact / windup, .58f, 3.55f);
+            }
+            return 1f;
+        }
 
         [Header("Core Animation Clips (unique base slots prevent override collisions)")]
         public AnimationClip idle;

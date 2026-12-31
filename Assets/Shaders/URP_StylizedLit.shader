@@ -177,7 +177,7 @@ Shader "RiverMarch/URP_StylizedLit"
                 #if defined(_SCREEN_SPACE_OCCLUSION)
                     ssao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(IN.positionCS)).indirectAmbientOcclusion;
                 #endif
-                half ao = baseAO * ssao;
+                half ao = baseAO * lerp(.24h, 1.0h, ssao);
 
                 float3 viewDir = GetWorldSpaceNormalizeViewDir(IN.positionWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
@@ -206,7 +206,8 @@ Shader "RiverMarch/URP_StylizedLit"
                 half sharpSpec = pow(max(ndh, 0.0001h), lerp(24.0h, 96.0h, smoothness)) * lerp(0.16h, 2.45h, smoothness * (0.35h + 0.65h * metallic)) * litFactor;
 
                 // Luminous Ghibli cerulean-indigo shadow fill (never muddy dark gray!)
-                half3 sh = SampleSH(nWS);
+                half3 bounce = lerp(half3(.15h,.125h,.105h), half3(.25h,.31h,.41h), saturate(nWS.y * .5h + .5h));
+                half3 sh = max(SampleSH(nWS), bounce);
                 half3 painterlyShadow = lerp(_ShadowTint.rgb, half3(0.62h, 0.76h, 0.96h), 0.45h);
                 half3 ambient = diffColor * sh * lerp(painterlyShadow, half3(1.04h, 1.02h, 0.96h), litFactor * 0.65h + 0.35h);
 
@@ -225,7 +226,8 @@ Shader "RiverMarch/URP_StylizedLit"
                 half envWeight = lerp(0.12h, 1.25h, metallic) * (0.45h + 0.55h * smoothness) * (0.60h + 0.40h * fresnel);
                 half3 envSpec = envColor * specColor * envWeight;
 
-                half3 col = (diffColor * mainLight.color * litFactor + specColor * mainLight.color * (broadSpec + sharpSpec) + ambient + envSpec) * ao;
+                half3 direct = diffColor * mainLight.color * litFactor + specColor * mainLight.color * (broadSpec + sharpSpec);
+                half3 col = direct * lerp(.68h, 1.0h, ao) + (ambient + envSpec) * ao;
 
                 // Additional point lights (braziers!)
                 #if defined(_ADDITIONAL_LIGHTS)
@@ -242,7 +244,8 @@ Shader "RiverMarch/URP_StylizedLit"
 
                 // Sun-gated grazing rim highlight (brighter metallic edge glint on steel armor)
                 half rim = pow(max(1.0h - ndv, 0.0001h), lerp(_RimPower, 2.4h, metallic)) * _RimStrength * lerp(1.0h, 1.75h, metallic) * (0.30h + 0.70h * litFactor);
-                col += lerp(_RimColor.rgb, half3(0.96h, 0.95h, 0.90h), metallic * 0.5h) * rim * (0.65h + 0.35h * ao);
+                half3 rimTint = lerp(half3(.48h, .64h, .88h), _RimColor.rgb, saturate(ndlRaw * .65h + .50h));
+                col += rimTint * rim * (.45h + .55h * ao) * (.54h + .46h * shadow);
 
                 col = ApplyRiverMarchFog(min(col, half3(12.0h, 12.0h, 12.0h)), IN.positionWS);
                 return half4(col, 1.0h);

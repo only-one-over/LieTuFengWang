@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using RiverMarch.Campaign;
 using RiverMarch.Battle;
+using RiverMarch.Mobile;
 using UnityEngine;
 
 namespace RiverMarch.WorldMap
@@ -25,16 +26,42 @@ namespace RiverMarch.WorldMap
         [SerializeField] private Material flagMatTemplate;
 
         private const float BaseOrthoHalfHeight = CampaignConstants.MapCenterY * CampaignReliefMath.Unit;
-        private const float MinZoom = 0.82f;
-        private const float MaxZoom = 4.6f;
+        public const float MinZoom = 0.56f;
+        public const float MaxZoom = 4.6f;
+        public const float StrategicZoomStart = 1.55f;
+        public const float StrategicZoomFull = 0.74f;
+        private static readonly int StrategicBlendShaderId = Shader.PropertyToID("_StrategicBlend");
+        private static readonly int TerritoryMapShaderId = Shader.PropertyToID("_TerritoryMap");
+        private static readonly Vector4 TerritoryBounds = new(-104f, -86f, 208f, 172f);
+
         private float _panScale = 1f;
 
         private CampaignState _state;
         private Vector2 _center = new(CampaignConstants.MapCenterX, CampaignConstants.MapCenterY);
         private float _zoom = 1.15f;
+        private float _strategicBlend;
+        private Texture2D _territoryTex;
+        private Color32[] _territoryPixels;
+        private int _lastTerritoryHash = int.MinValue;
+        private readonly List<RealmTerritoryInfo> _realmInfos = new(6);
+
+        public struct RealmTerritoryInfo
+        {
+            public int Bucket;
+            public FactionId Faction;
+            public bool IsPlayerIndependent;
+            public string DisplayName;
+            public Color FillColor;
+            public Color LabelColor;
+            public float MapX;
+            public float MapY;
+            public int SettlementCount;
+            public int MajorCount;
+        }
 
         private Transform _dynamicRoot;
         private Transform _playerPiece;
+        private ModularHeroAppearance _playerAppearance;
         private Animator _playerAnim;
         private WarHorseVisual _mapHorse;
         private Transform _marchRider, _marchHips;
@@ -45,7 +72,9 @@ namespace RiverMarch.WorldMap
         private Transform _playerRing;
         private LineRenderer _routeLine;
 
-        private readonly Dictionary<string, Renderer[]> _cityFlagRenderers = new();
+        private readonly SettlementScenery _scenery = new();
+        private readonly Dictionary<string, (FactionId faction, Material material)> _cityColors = new();
+        private readonly Dictionary<Transform, (WarHorseVisual horse, Transform rider, Transform hips)> _mountedMarchers = new();
         private readonly Dictionary<string, GameObject> _cityFestivalGlows = new();
         private readonly Dictionary<string, Transform> _lordPieces = new();
         private readonly Dictionary<Transform, Animator> _marchers = new();
@@ -53,8 +82,13 @@ namespace RiverMarch.WorldMap
         private readonly Dictionary<Transform, ParticleSystem> _marchDust = new();
         private readonly HashSet<Transform> _walking = new();
         private readonly Dictionary<string, Transform> _banditPieces = new();
+        private readonly Dictionary<string, Transform> _traderPieces = new();
+        private readonly Dictionary<string, Transform> _lairPieces = new();
         private readonly List<Material> _ownedMaterials = new();
         private Material _ringMatGold;
+        private Material _ringMatCaravan;
+        private Material _ringMatVillager;
+        private Material _ringMatLair;
         private Material _routeMat;
         private Material _festivalMat;
 
@@ -64,12 +98,25 @@ namespace RiverMarch.WorldMap
 
         public Camera MapCamera => mapCamera;
         public float Zoom => _zoom;
+        public float StrategicBlend => _strategicBlend;
+        public bool IsStrategicView => _strategicBlend >= 0.48f;
+        public IReadOnlyList<RealmTerritoryInfo> RealmInfos => _realmInfos;
         public Vector2 Center => _center;
+        public ModularHeroAppearance PlayerAppearance => _playerAppearance;
+
+        public void RefreshPlayerEquipment()
+        {
+            if (_playerAppearance == null || _state == null) return;
+            var recipe = ModularHeroRecipe.Load();
+            LabGearVisualMap.ApplyCombatKitToRecipe(recipe, _state.worn);
+            _playerAppearance.Apply(recipe);
+        }
 
         public void SetPreviewState(CampaignState state)
         {
             _state = state;
             if (mapCamera == null) mapCamera = Camera.main;
+            EnsureTerritoryTexture(force: true);
         }
 
         public void Initialize(CampaignState state)
@@ -80,7 +127,7 @@ namespace RiverMarch.WorldMap
             {
                 mapCamera.orthographic = false;
                 mapCamera.nearClipPlane = 1f;
-                mapCamera.farClipPlane = 560f;
+                mapCamera.farClipPlane = 640f;
             }
             if (reliefCollider == null)
             {
@@ -98,8 +145,14 @@ namespace RiverMarch.WorldMap
                 if (_legacyDecor) _legacyDecor.SetActive(false);
             }
             if (hasStaticDecor) staticDecor.SetActive(true);
-            CreateRuntimeMaterials();
+            if (!_built)
+            {
+                _scenery.Initialize();
+                if (hasStaticDecor) ThinRoadsideCanopy(staticDecor.transform);
+                CreateRuntimeMaterials();
+            }
             BuildDynamicActors();
+            EnsureTerritoryTexture(force: true);
             _center = new Vector2(state.player.x, state.player.y);
             _zoom = 2.25f; // Lower cinematic Bannerlord-style opening camera view
             ApplyCamera();
@@ -111,11 +164,21 @@ namespace RiverMarch.WorldMap
         {
             if (_built) _meadow.Draw(mapCamera);
             if (_mapMounted && _mapHorse) _mapHorse.AlignRider(_marchRider, _marchHips);
+            foreach (var pair in _mountedMarchers)
+            {
+                var piece = pair.Value;
+                if (piece.horse && piece.horse.gameObject.activeInHierarchy)
+                    piece.horse.AlignRider(piece.rider, piece.hips);
+            }
         }
 
         private void OnDestroy()
         {
+            Shader.SetGlobalFloat(StrategicBlendShaderId, 0f);
+            if (_territoryTex != null) Destroy(_territoryTex);
+            _territoryTex = null;
             _meadow.Dispose();
+            _scenery.Dispose();
             if (_legacyDecor) _legacyDecor.SetActive(true);
             for (int i = 0; i < _ownedMaterials.Count; i++)
             {
@@ -130,11 +193,35 @@ namespace RiverMarch.WorldMap
             return m;
         }
 
+        private void ThinRoadsideCanopy(Transform decor)
+        {
+            foreach (Transform child in decor)
+            {
+                string name = child.name;
+                if (!name.Contains("Tree") && !name.Contains("Birch") && !name.Contains("Bamboo") &&
+                    !name.Contains("Cactus") && !name.Contains("Bush")) continue;
+                Vector3 p = child.position;
+                float road = CampaignReliefMath.RoadDistance(_state, CampaignReliefMath.ToMapX(p.x), CampaignReliefMath.ToMapY(p.z));
+                float size = Mathf.Lerp(.62f, .98f, Mathf.PerlinNoise(p.x * .31f + 37, p.z * .31f + 11));
+                size *= Mathf.Lerp(.49f, 1f, Mathf.InverseLerp(10f, 34f, road));
+                child.localScale = Vector3.Scale(child.localScale, new Vector3(size * 1.11f, size, size * 1.11f));
+            }
+        }
+
         private void CreateRuntimeMaterials()
         {
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             _ringMatGold = TrackMat(new Material(unlit) { enableInstancing = false });
             _ringMatGold.SetColor("_BaseColor", new Color(1.0f, 0.84f, 0.34f, 1f));
+
+            _ringMatCaravan = TrackMat(new Material(unlit) { enableInstancing = false });
+            _ringMatCaravan.SetColor("_BaseColor", new Color(0.95f, 0.68f, 0.24f, 1f));
+
+            _ringMatVillager = TrackMat(new Material(unlit) { enableInstancing = false });
+            _ringMatVillager.SetColor("_BaseColor", new Color(0.45f, 0.82f, 0.52f, 1f));
+
+            _ringMatLair = TrackMat(new Material(unlit) { enableInstancing = false });
+            _ringMatLair.SetColor("_BaseColor", new Color(0.84f, 0.20f, 0.16f, 1f));
 
             _routeMat = TrackMat(new Material(unlit) { enableInstancing = false });
             _routeMat.SetColor("_BaseColor", new Color(1.0f, 0.90f, 0.52f, 0.92f));
@@ -157,7 +244,8 @@ namespace RiverMarch.WorldMap
 
             if (_dynamicRoot != null) SafeDestroy(_dynamicRoot.gameObject);
             _dynamicRoot = new GameObject("WorldMapActors").transform;
-            _cityFlagRenderers.Clear();
+            _cityColors.Clear();
+            _mountedMarchers.Clear();
             _cityFestivalGlows.Clear();
             _lordPieces.Clear();
             _marchers.Clear();
@@ -165,65 +253,46 @@ namespace RiverMarch.WorldMap
             _marchDust.Clear();
             _walking.Clear();
             _banditPieces.Clear();
+            _traderPieces.Clear();
+            _lairPieces.Clear();
 
             // 1. 12 Cities (faction banners & optional festival rings overlayed onto static city geometry)
             GameObject staticCities = GameObject.Find("WorldMapCities");
             for (int i = 0; i < _state.cities.Count; i++)
             {
                 CityData city = _state.cities[i];
-                Vector3 wp = CampaignReliefMath.ToWorldPos(_state, city.x, city.y, 0.05f);
+
                 Transform cityNode = staticCities != null ? staticCities.transform.Find("City_" + city.id) : null;
                 if (cityNode == null)
                 {
                     cityNode = BuildCityCluster(_dynamicRoot, city, i, cityFortPrefab, cityHousePrefab, gatehousePrefab, cityStoneMat);
                 }
 
-                // Faction banner cloth atop tall pole (scaled by settlement tier)
-                float poleH = city.kind switch
+                float radius = city.kind switch
                 {
-                    SettlementKind.City => 1.65f,
-                    SettlementKind.Castle => 1.35f,
-                    SettlementKind.Relic => 1.50f,
-                    _ => 0.95f
+                    SettlementKind.City => 2.64f,
+                    SettlementKind.Castle => 1.89f,
+                    SettlementKind.Relic => 1.79f,
+                    _ => 1.45f
                 };
+                Vector3 wp = cityNode.position;
+                _scenery.Dress(cityNode, city.kind, radius);
+                Material color = TrackMat(MakeFactionMat(city.faction));
+                _cityColors[city.id] = (city.faction, color);
                 if (city.kind != SettlementKind.Relic)
                 {
-                    var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    pole.name = "BannerPole_" + city.id;
-                    SafeDestroy(pole.GetComponent<Collider>());
-                    pole.transform.SetParent(_dynamicRoot, false);
-                    pole.transform.position = wp + Vector3.up * poleH;
-                    pole.transform.localScale = new Vector3(0.06f, poleH, 0.06f);
-                    if (timberMat != null) pole.GetComponent<Renderer>().sharedMaterial = timberMat;
-
-                    var cloth = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    cloth.name = "BannerCloth_" + city.id;
-                    SafeDestroy(cloth.GetComponent<Collider>());
-                    cloth.transform.SetParent(_dynamicRoot, false);
-                    cloth.transform.position = wp + new Vector3(0.42f, poleH * 1.72f, 0f);
-                    float flagScale = city.kind == SettlementKind.City ? 1.05f : (city.kind == SettlementKind.Castle ? 0.85f : 0.62f);
-                    cloth.transform.localScale = new Vector3(0.76f * flagScale, 0.56f * flagScale, 0.06f);
-                    Material fm = TrackMat(MakeFactionMat(city.faction));
-                    var cmr = cloth.GetComponent<Renderer>();
-                    cmr.sharedMaterial = fm;
-                    _cityFlagRenderers[city.id] = new[] { cmr };
+                    var standard = new GameObject("Standard_" + city.id).transform;
+                    standard.SetParent(_dynamicRoot, false);
+                    standard.position = wp + cityNode.rotation * new Vector3(-.50f * radius, 0, -.68f * radius);
+                    AttachWavingBanner(standard, color, radius * 1.23f, radius * .47f);
                 }
 
-                // Refined subtle faction territory ring hugging the settlement plinth (keeps grass & buildings clean)
-                float innerR = city.kind switch
-                {
-                    SettlementKind.City => 2.75f,
-                    SettlementKind.Castle => 1.95f,
-                    SettlementKind.Relic => 1.85f,
-                    _ => 1.50f
-                };
-                float outerR = innerR + (city.kind == SettlementKind.City ? 0.22f : 0.16f);
-                Material terrMat = TrackMat(MakeFactionMat(city.faction));
-                GameObject terrRing = CreateRingMesh("Territory_" + city.id, _dynamicRoot, innerR, outerR, terrMat);
-                terrRing.transform.position = wp + Vector3.up * 0.08f;
+                float innerR = radius * 1.055f;
+                GameObject terrRing = CreateRingMesh("Territory_" + city.id, _dynamicRoot, innerR, innerR + .094f, color);
+                terrRing.transform.position = wp + Vector3.up * .085f;
 
                 // Festival / Relic glow halo
-                float haloR = city.kind == SettlementKind.Relic ? 1.35f : 1.75f;
+                float haloR = innerR + .15f;
                 GameObject halo = CreateRingMesh("Festival_" + city.id, _dynamicRoot, haloR, haloR + 0.24f, _festivalMat);
                 halo.transform.position = wp + Vector3.up * 0.12f;
                 halo.SetActive(city.festival > 0 || city.kind == SettlementKind.Relic);
@@ -236,22 +305,29 @@ namespace RiverMarch.WorldMap
             playerRoot.transform.SetParent(_dynamicRoot, false);
             var model = new GameObject("MarchModel").transform;
             model.SetParent(playerRoot.transform, false);
-            var custom = Resources.Load<GameObject>("ModularHero/CustomHero");
+            var custom = ResourceCache.Load<GameObject>("ModularHero/CustomHero");
             var fallback = generalPrefabs != null && generalPrefabs.Length > 0
                 ? generalPrefabs[Mathf.Clamp(off.GeneralPrefabIndex, 0, generalPrefabs.Length - 1)]
                 : soldierMarkerPrefab;
             var source = custom ? custom : fallback;
+            _playerAppearance = null;
             _lastPlayerPosition = new Vector2(_state.player.x, _state.player.y);
             if (source)
             {
                 var inst = Instantiate(source, model, false);
                 inst.transform.localRotation = Quaternion.identity;
                 var appearance = inst.GetComponent<ModularHeroAppearance>();
-                if (appearance) appearance.Apply(ModularHeroRecipe.Load());
+                _playerAppearance = appearance;
+                if (appearance)
+                {
+                    var recipe = ModularHeroRecipe.Load();
+                    LabGearVisualMap.ApplyCombatKitToRecipe(recipe, _state.worn);
+                    appearance.Apply(recipe);
+                }
                 foreach (var trail in inst.GetComponentsInChildren<TrailRenderer>(true)) trail.emitting = false;
                 _playerAnim = inst.GetComponentInChildren<Animator>(true);
                 if (_playerAnim) _playerAnim.applyRootMotion = false;
-                var horse = Resources.Load<GameObject>("HorsePro/ProWarHorse") ?? Resources.Load<GameObject>("Architecture/WarHorse");
+                var horse = ResourceCache.Load<GameObject>("HorsePro/ProWarHorse") ?? ResourceCache.Load<GameObject>("Architecture/WarHorse");
                 _mapMounted = horse && appearance && HasPlayerMotion("ride_idle") && HasPlayerMotion("ride_walk");
                 // Same model space and seat as the battle hero. Scale horse and rider together.
                 model.localScale = Vector3.one * (_mapMounted ? .85f : .92f);
@@ -263,84 +339,46 @@ namespace RiverMarch.WorldMap
                     MarchHorse.Apply(mount, Stable.Breed(_state), Stable.Armor(_state), _state.player.stirrups, _state.player.bridle);
                     _mapHorse = mount.AddComponent<WarHorseVisual>();
                     _mapHorse.Init();
+                    _mapHorse.ApplyMountAppearance(EquipmentCatalog.FindMount(LabGearVisualMap.MountIdForBreed(Stable.Breed(_state))),
+                        LabGearVisualMap.HorseArmorTierForLab(Stable.Armor(_state)));
                     appearance.SetRider(true);
                     _marchRider = inst.transform;
                     _marchHips = WarHorseVisual.FindRiderHips(_playerAnim);
                 }
                 _playerAnimState = "";
             }
-            GameObject pRing = CreateRingMesh("PlayerRing", playerRoot.transform, 0.68f, 0.92f, _ringMatGold);
+            GameObject pRing = CreateRingMesh("PlayerRing", playerRoot.transform, 0.76f, 0.91f, _ringMatGold);
             pRing.transform.localPosition = Vector3.up * 0.08f;
             _playerRing = pRing.transform;
             _playerPiece = playerRoot.transform;
 
-            // 3. 8 Mounted AI Lord chess pieces (WarHorse + Rider + Waving Faction Banner + Disc Plinth + Dust)
-            GameObject horsePrefab = Resources.Load<GameObject>("HorsePro/ProWarHorse") ?? Resources.Load<GameObject>("Architecture/WarHorse");
+            // Share the battlefield skeleton and animated seat with the player's march model.
+            var retainer = ResourceCache.Load<GameObject>(FieldUniforms.Folder + "Rider");
+            var raider = ResourceCache.Load<GameObject>(FieldUniforms.Folder + "Raider");
+            GameObject horsePrefab = ResourceCache.Load<GameObject>("HorsePro/ProWarHorse") ?? ResourceCache.Load<GameObject>("Architecture/WarHorse");
             for (int i = 0; i < _state.officers.Count; i++)
             {
-                LordData lord = _state.officers[i];
-                var lRoot = new GameObject("Lord_" + lord.id);
-                lRoot.transform.SetParent(_dynamicRoot, false);
-                var body = new GameObject("Body").transform;
-                body.SetParent(lRoot.transform, false);
-                // Calibrated to ~72% of average village house height for crisp miniature diorama scale
-                bool mounted = horsePrefab != null;
-                if (mounted)
-                {
-                    var hm = Instantiate(horsePrefab, body, false);
-                    hm.transform.localScale = Vector3.one * 0.78f;
-                    var hAnim = hm.GetComponentInChildren<Animator>(true);
-                    if (hAnim != null) { hAnim.applyRootMotion = false; }
-                }
-                if (soldierMarkerPrefab != null)
-                {
-                    GameObject inst = Instantiate(soldierMarkerPrefab, body, false);
-                    inst.transform.localScale = Vector3.one * (mounted ? 0.68f : 0.90f);
-                    inst.transform.localPosition = mounted ? new Vector3(0f, 0.78f, -0.04f) : Vector3.zero;
-                    RegisterMarcher(lRoot.transform, inst, i);
-                }
-                Material lm = TrackMat(MakeFactionMat(lord.faction));
-                CreateDiscPlinth("ShadowDisc", lRoot.transform, 0.78f, new Color(0.06f, 0.08f, 0.12f, 0.55f));
-                GameObject lRing = CreateRingMesh("LordRing", lRoot.transform, 0.66f, 0.84f, lm);
-                lRing.transform.localPosition = Vector3.up * 0.07f;
-                AttachWavingBanner(lRoot.transform, lm, 1.85f, 0.66f);
-                AttachMarchDust(lRoot.transform);
-                _lordPieces[lord.id] = lRoot.transform;
+                SpawnLordPiece(_state.officers[i], i, custom, retainer, horsePrefab);
             }
 
-            // 4. Bandit warband chess pieces (Mounted Raider + Waving Amber Banner + Shadow Disc + Dust)
+            // Smaller bands share the same gait at a slightly smaller map scale.
             for (int i = 0; i < _state.enemies.Count; i++)
             {
-                EnemyParty e = _state.enemies[i];
-                var bRoot = new GameObject("Bandit_" + e.id);
-                bRoot.transform.SetParent(_dynamicRoot, false);
-                var body = new GameObject("Body").transform;
-                body.SetParent(bRoot.transform, false);
-                bool mounted = horsePrefab != null;
-                if (mounted)
-                {
-                    var hm = Instantiate(horsePrefab, body, false);
-                    hm.transform.localScale = Vector3.one * 0.72f;
-                }
-                if (soldierMarkerPrefab != null)
-                {
-                    GameObject s = Instantiate(soldierMarkerPrefab, body, false);
-                    s.transform.localScale = Vector3.one * (mounted ? 0.64f : 0.86f);
-                    s.transform.localPosition = mounted ? new Vector3(0f, 0.72f, -0.04f) : Vector3.zero;
-                    RegisterMarcher(bRoot.transform, s, i + 10);
-                }
-                else if (tentPrefab != null)
-                {
-                    GameObject t = Instantiate(tentPrefab, body, false);
-                    t.transform.localScale = Vector3.one * 0.30f;
-                }
-                Material bm = TrackMat(MakeFactionMat(FactionId.Bandit));
-                CreateDiscPlinth("ShadowDisc", bRoot.transform, 0.74f, new Color(0.10f, 0.06f, 0.04f, 0.55f));
-                GameObject bRing = CreateRingMesh("BanditRing", bRoot.transform, 0.62f, 0.80f, bm);
-                bRing.transform.localPosition = Vector3.up * 0.07f;
-                AttachWavingBanner(bRoot.transform, bm, 1.75f, 0.62f);
-                AttachMarchDust(bRoot.transform);
-                _banditPieces[e.id] = bRoot.transform;
+                SpawnBanditPiece(_state.enemies[i], i, raider, horsePrefab);
+            }
+
+            // 4b. Living Trade Parties (NPC Caravans, Villager Convoys, Player Clan Caravans)
+            if (_state.traders != null)
+            {
+                for (int i = 0; i < _state.traders.Count; i++)
+                    SpawnTraderPiece(_state.traders[i], i, retainer, horsePrefab);
+            }
+
+            // 4c. Regional Bandit Lairs / Hideouts
+            if (_state.lairs != null)
+            {
+                for (int i = 0; i < _state.lairs.Count; i++)
+                    SpawnLairPiece(_state.lairs[i], i);
             }
 
             // 5. March route line
@@ -354,6 +392,95 @@ namespace RiverMarch.WorldMap
             _routeLine.positionCount = 0;
             _routeLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _routeLine.receiveShadows = false;
+        }
+
+        private void SpawnLordPiece(LordData lord, int index, GameObject customPrefab = null, GameObject retainerPrefab = null, GameObject horsePrefab = null)
+        {
+            if (lord == null || _dynamicRoot == null || _lordPieces.ContainsKey(lord.id)) return;
+            if (retainerPrefab == null) retainerPrefab = ResourceCache.Load<GameObject>(FieldUniforms.Folder + "Rider");
+            if (horsePrefab == null) horsePrefab = ResourceCache.Load<GameObject>("HorsePro/ProWarHorse") ?? ResourceCache.Load<GameObject>("Architecture/WarHorse");
+
+            var lRoot = new GameObject("Lord_" + lord.id);
+            lRoot.transform.SetParent(_dynamicRoot, false);
+            float lordScale = lord.rank == LordRank.King ? .80f : (lord.rank == LordRank.Vizier ? .76f : .73f);
+
+            // Use the lightweight pre-baked Rider uniform for the 36 miniature map lords instead of
+            // cloning & destroying 36x 840-GameObject CustomHero prefabs on every WorldMap entry.
+            CreateParty(lRoot.transform, retainerPrefab, horsePrefab, index, lordScale, lord.faction);
+            Material lm = lord.isPlayerClanParty ? _ringMatGold : TrackMat(MakeFactionMat(lord.faction));
+            GameObject lRing = CreateRingMesh("LordRing", lRoot.transform, .73f, .84f, lm);
+            lRing.transform.localPosition = Vector3.up * 0.07f;
+            AttachWavingBanner(lRoot.transform, lm, lord.rank == LordRank.King ? 2.15f : 1.85f, lord.rank == LordRank.King ? 0.78f : 0.66f);
+            AttachMarchDust(lRoot.transform);
+            _lordPieces[lord.id] = lRoot.transform;
+        }
+
+        private void SpawnTraderPiece(TraderPartyData trader, int index, GameObject retainerPrefab = null, GameObject horsePrefab = null)
+        {
+            if (trader == null || _dynamicRoot == null || _traderPieces.ContainsKey(trader.id)) return;
+            if (retainerPrefab == null) retainerPrefab = ResourceCache.Load<GameObject>(FieldUniforms.Folder + "Rider");
+            if (horsePrefab == null) horsePrefab = ResourceCache.Load<GameObject>("HorsePro/ProWarHorse") ?? ResourceCache.Load<GameObject>("Architecture/WarHorse");
+
+            var tRoot = new GameObject("Trader_" + trader.id);
+            tRoot.transform.SetParent(_dynamicRoot, false);
+            bool isVillager = trader.kind == TraderKind.VillagerConvoy;
+            float scale = trader.kind == TraderKind.PlayerClanCaravan ? 0.68f : (isVillager ? 0.50f : 0.60f);
+            CreateParty(tRoot.transform, retainerPrefab, isVillager ? null : horsePrefab, index + 40, scale, trader.faction);
+            Material tm = trader.kind == TraderKind.PlayerClanCaravan
+                ? _ringMatGold
+                : (isVillager ? _ringMatVillager : _ringMatCaravan);
+            GameObject tRing = CreateRingMesh("TraderRing", tRoot.transform, isVillager ? 0.50f : 0.60f, isVillager ? 0.59f : 0.70f, tm);
+            tRing.transform.localPosition = Vector3.up * 0.06f;
+            AttachWavingBanner(tRoot.transform, tm, isVillager ? 1.35f : 1.65f, isVillager ? 0.44f : 0.56f);
+            AttachMarchDust(tRoot.transform);
+            _traderPieces[trader.id] = tRoot.transform;
+        }
+
+        private void SpawnBanditPiece(EnemyParty e, int index, GameObject raiderPrefab = null, GameObject horsePrefab = null)
+        {
+            if (e == null || _dynamicRoot == null || _banditPieces.ContainsKey(e.id)) return;
+            if (raiderPrefab == null) raiderPrefab = ResourceCache.Load<GameObject>(FieldUniforms.Folder + "Raider");
+            if (horsePrefab == null) horsePrefab = ResourceCache.Load<GameObject>("HorsePro/ProWarHorse") ?? ResourceCache.Load<GameObject>("Architecture/WarHorse");
+
+            var bRoot = new GameObject("Bandit_" + e.id);
+            bRoot.transform.SetParent(_dynamicRoot, false);
+            bool mounted = e.banditKind == BanditArchetype.SteppeRaiders || e.banditKind == BanditArchetype.Deserters;
+            float scale = e.banditKind == BanditArchetype.Deserters ? 0.72f : (e.banditKind == BanditArchetype.MountainBandits ? 0.70f : 0.64f);
+            CreateParty(bRoot.transform, raiderPrefab, mounted ? horsePrefab : null, index + 10, scale, FactionId.Bandit);
+            Material bm = e.banditKind == BanditArchetype.Deserters ? _ringMatLair : TrackMat(MakeFactionMat(FactionId.Bandit));
+            GameObject bRing = CreateRingMesh("BanditRing", bRoot.transform, .66f, .77f, bm);
+            bRing.transform.localPosition = Vector3.up * 0.07f;
+            AttachWavingBanner(bRoot.transform, bm, 1.72f, 0.60f);
+            AttachMarchDust(bRoot.transform);
+            _banditPieces[e.id] = bRoot.transform;
+        }
+
+        private void SpawnLairPiece(BanditLairData lair, int index)
+        {
+            if (lair == null || _dynamicRoot == null || _lairPieces.ContainsKey(lair.id)) return;
+            var root = new GameObject("Lair_" + lair.id).transform;
+            root.SetParent(_dynamicRoot, false);
+            Vector3 wp = CampaignReliefMath.ToWorldPos(_state, lair.x, lair.y, 0.04f);
+            if (reliefCollider && reliefCollider.Raycast(new Ray(wp + Vector3.up * 20f, Vector3.down), out var hit, 40f))
+                wp.y = Mathf.Max(0.28f, hit.point.y + 0.02f);
+            root.position = wp;
+
+            if (tentPrefab != null)
+            {
+                Vector3[] offsets = { new(-0.55f, 0f, 0.30f), new(0.55f, 0f, 0.25f), new(0f, 0f, -0.45f) };
+                float[] yaws = { 28f, -34f, 175f };
+                for (int t = 0; t < offsets.Length; t++)
+                {
+                    var inst = Instantiate(tentPrefab, root, false);
+                    inst.transform.localPosition = offsets[t];
+                    inst.transform.localRotation = Quaternion.Euler(0f, yaws[t] + index * 25f, 0f);
+                    inst.transform.localScale = Vector3.one * 0.34f;
+                }
+            }
+            GameObject ring = CreateRingMesh("LairRing", root, 1.05f, 1.24f, _ringMatLair);
+            ring.transform.localPosition = Vector3.up * 0.08f;
+            AttachWavingBanner(root, _ringMatLair, 2.05f, 0.72f);
+            _lairPieces[lair.id] = root;
         }
 
         private Material MakeFactionMat(FactionId faction)
@@ -482,33 +609,41 @@ namespace RiverMarch.WorldMap
             return go;
         }
 
-        private void RegisterMarcher(Transform marker, GameObject model, int index)
+        private void CreateParty(Transform marker, GameObject uniform, GameObject horse, int index, float scale, FactionId faction)
         {
-            var animator = model.GetComponentInChildren<Animator>(true);
-            if (!animator || !animator.runtimeAnimatorController) return;
-            animator.applyRootMotion = false;
-            animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
-            if (!animator.HasState(0, Animator.StringToHash("idle")) || !animator.HasState(0, Animator.StringToHash("walk"))) return;
-            animator.Play("idle", 0, Mathf.Repeat(index * .17f, 1));
-            _marchers[marker] = animator;
-        }
-
-        private void CreateDiscPlinth(string name, Transform parent, float radius, Color col)
-        {
-            var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.name = name;
-            SafeDestroy(disc.GetComponent<Collider>());
-            disc.transform.SetParent(parent, false);
-            disc.transform.localPosition = new Vector3(0f, 0.025f, 0f);
-            disc.transform.localScale = new Vector3(radius * 2f, 0.025f, radius * 2f);
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            var m = TrackMat(new Material(unlit) { enableInstancing = false });
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
-            else m.color = col;
-            var r = disc.GetComponent<Renderer>();
-            r.sharedMaterial = m;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
+            var body = new GameObject("Body").transform;
+            body.SetParent(marker, false);
+            body.localScale = Vector3.one * scale;
+            GameObject source = uniform ? uniform : soldierMarkerPrefab;
+            if (!source)
+            {
+                if (tentPrefab) Instantiate(tentPrefab, body, false).transform.localScale = Vector3.one * .42f;
+                return;
+            }
+            var model = Instantiate(source, body, false);
+            model.SetActive(true);
+            var anim = model.GetComponentInChildren<Animator>(true);
+            if (!anim || !anim.runtimeAnimatorController) return;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            var hips = WarHorseVisual.FindRiderHips(anim);
+            bool riding = horse && hips && anim.HasState(0, Animator.StringToHash("ride_idle"))
+                && anim.HasState(0, Animator.StringToHash("ride_walk"));
+            if (riding)
+            {
+                var mount = Instantiate(horse, body, false);
+                mount.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                var visual = mount.AddComponent<WarHorseVisual>();
+                visual.Init(crowdMount: true);
+                visual.ApplyMountAppearance(EquipmentCatalog.FindMount(LabGearVisualMap.MountIdForBreed(index % 3)),
+                    faction == FactionId.Bandit ? 1 : 3, CampaignCatalog.FactionColor(faction));
+                visual.UpdatePose(0, 0, 0, false);
+                model.transform.localPosition = new Vector3(0, 1.02f, -.05f);
+                _mountedMarchers.Add(marker, (visual, model.transform, hips));
+            }
+            else if (!anim.HasState(0, Animator.StringToHash("idle")) || !anim.HasState(0, Animator.StringToHash("walk"))) return;
+            anim.Play(riding ? "ride_idle" : "idle", 0, Mathf.Repeat(index * .17f, 1));
+            _marchers[marker] = anim;
         }
 
         private void AttachWavingBanner(Transform parent, Material flagMat, float poleTopY, float size)
@@ -525,12 +660,11 @@ namespace RiverMarch.WorldMap
             pivot.SetParent(parent, false);
             pivot.localPosition = new Vector3(0.32f, poleTopY - size * 0.34f, -0.18f);
 
-            var cloth = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            SafeDestroy(cloth.GetComponent<Collider>());
+            var cloth = new GameObject("Cloth");
             cloth.transform.SetParent(pivot, false);
-            cloth.transform.localPosition = new Vector3(size * 0.45f, 0f, 0f);
-            cloth.transform.localScale = new Vector3(size * 0.90f, size * 0.56f, 0.045f);
-            cloth.GetComponent<Renderer>().sharedMaterial = flagMat;
+            cloth.transform.localScale = Vector3.one * size;
+            cloth.AddComponent<MeshFilter>().sharedMesh = _scenery.Pennant();
+            cloth.AddComponent<MeshRenderer>().sharedMaterial = flagMat;
             _wavingFlags[parent] = pivot;
         }
 
@@ -575,14 +709,6 @@ namespace RiverMarch.WorldMap
             if (moving)
                 marker.rotation = Quaternion.Slerp(marker.rotation, Quaternion.LookRotation(travel), 1f - Mathf.Exp(-10f * dt));
 
-            // Subtle hoofbeat vertical bounce while marching (gives lively miniature chess-piece motion!)
-            Transform body = marker.Find("Body");
-            if (body != null)
-            {
-                float bob = moving ? Mathf.Abs(Mathf.Sin(Time.time * 9.5f + (marker.name.GetHashCode() & 0xFF) * 0.31f)) * 0.11f : 0f;
-                body.localPosition = new Vector3(0f, bob, 0f);
-            }
-
             if (_marchDust.TryGetValue(marker, out var ps) && ps != null)
             {
                 if (moving && !ps.isPlaying) ps.Play();
@@ -590,8 +716,11 @@ namespace RiverMarch.WorldMap
             }
 
             if (!_marchers.TryGetValue(marker, out var anim)) return;
-            if (moving ? _walking.Add(marker) : _walking.Remove(marker))
-                anim.CrossFadeInFixedTime(moving ? "walk" : "idle", .14f, 0);
+            if (!(moving ? _walking.Add(marker) : _walking.Remove(marker))) return;
+            bool mounted = _mountedMarchers.TryGetValue(marker, out var mount);
+            if (mounted) mount.horse.UpdatePose(moving ? 3f : 0f, 0, 0, false);
+            string gait = mounted ? (moving ? "ride_walk" : "ride_idle") : (moving ? "walk" : "idle");
+            anim.CrossFadeInFixedTime(gait, .14f, 0);
         }
 
         private bool HasPlayerMotion(string state) => _playerAnim && _playerAnim.runtimeAnimatorController &&
@@ -642,22 +771,19 @@ namespace RiverMarch.WorldMap
             if (_playerRing && dt > 0f) _playerRing.Rotate(0f, 38f * dt, 0f, Space.Self);
             UpdateMarchPose();
 
-            // Cities banner colors & festivals
+            // Cities banner colors & festivals + dynamic territory texture refresh if ownership changed
+            EnsureTerritoryTexture(force: false);
             for (int i = 0; i < _state.cities.Count; i++)
             {
                 CityData city = _state.cities[i];
-                if (_cityFlagRenderers.TryGetValue(city.id, out Renderer[] rs) && rs != null)
+                if (_cityColors.TryGetValue(city.id, out var old) && old.faction != city.faction)
                 {
-                    Color c = CampaignCatalog.FactionColor(city.faction);
-                    for (int r = 0; r < rs.Length; r++)
-                    {
-                        if (rs[r] != null && rs[r].sharedMaterial != null && rs[r].sharedMaterial.HasProperty("_BaseColor"))
-                            rs[r].sharedMaterial.SetColor("_BaseColor", c);
-                    }
+                    old.material.color = CampaignCatalog.FactionColor(city.faction);
+                    _cityColors[city.id] = (city.faction, old.material);
                 }
                 if (_cityFestivalGlows.TryGetValue(city.id, out GameObject halo) && halo != null)
                 {
-                    halo.SetActive(city.festival > 0);
+                    halo.SetActive(city.festival > 0 || city.kind == SettlementKind.Relic);
                 }
             }
 
@@ -671,12 +797,18 @@ namespace RiverMarch.WorldMap
                 kv.Value.localRotation = Quaternion.Euler(0f, yaw, roll);
             }
 
-            // Lords (raycast grounded onto dry land/bridges, never submerged!)
+            // Lords & Player Clan Parties (auto-spawn/remove dynamic Clan Parties + raycast grounded!)
+            var liveLordIds = new HashSet<string>();
             for (int i = 0; i < _state.officers.Count; i++)
             {
                 LordData lord = _state.officers[i];
-                if (!_lordPieces.TryGetValue(lord.id, out Transform tr) || tr == null) continue;
-                bool active = lord.recovery <= 0;
+                liveLordIds.Add(lord.id);
+                if (!_lordPieces.TryGetValue(lord.id, out Transform tr) || tr == null)
+                {
+                    SpawnLordPiece(lord, i);
+                    if (!_lordPieces.TryGetValue(lord.id, out tr) || tr == null) continue;
+                }
+                bool active = lord.recovery <= 0 && !lord.capturedByPlayer;
                 tr.gameObject.SetActive(active);
                 if (!active) continue;
                 Vector2 lm = MarkerMapPos(lord.x, lord.y, true);
@@ -685,22 +817,133 @@ namespace RiverMarch.WorldMap
                     lw.y = Mathf.Max(0.28f, lHit.point.y + 0.02f);
                 MoveMarker(tr, lw, dt);
             }
-
-            // Bandits (raycast grounded onto dry land/bridges, never submerged!)
-            foreach (var kv in _banditPieces)
+            if (_lordPieces.Count > liveLordIds.Count)
             {
-                EnemyParty e = null;
-                foreach (var enemy in _state.enemies)
-                    if (enemy.id == kv.Key) { e = enemy; break; }
-                if (kv.Value == null) continue;
-                kv.Value.gameObject.SetActive(e != null);
-                if (e != null)
+                var stale = new List<string>();
+                foreach (var kv in _lordPieces)
+                    if (!liveLordIds.Contains(kv.Key)) stale.Add(kv.Key);
+                for (int i = 0; i < stale.Count; i++)
                 {
+                    if (_lordPieces.TryGetValue(stale[i], out var tr) && tr != null)
+                    {
+                        _marchers.Remove(tr);
+                        _mountedMarchers.Remove(tr);
+                        Destroy(tr.gameObject);
+                    }
+                    _lordPieces.Remove(stale[i]);
+                }
+            }
+
+            // Bandits (dynamically spawned/cleaned up + raycast grounded onto dry land!)
+            var liveBanditIds = new HashSet<string>();
+            if (_state.enemies != null)
+            {
+                for (int i = 0; i < _state.enemies.Count; i++)
+                {
+                    EnemyParty e = _state.enemies[i];
+                    if (e == null) continue;
+                    liveBanditIds.Add(e.id);
+                    if (!_banditPieces.TryGetValue(e.id, out Transform tr) || tr == null)
+                    {
+                        SpawnBanditPiece(e, i);
+                        if (!_banditPieces.TryGetValue(e.id, out tr) || tr == null) continue;
+                    }
+                    tr.gameObject.SetActive(true);
                     var target = CampaignReliefMath.ToWorldPos(_state, e.x, e.y, .04f);
                     if (reliefCollider && reliefCollider.Raycast(new Ray(target + Vector3.up * 20f, Vector3.down), out var bHit, 40f))
                         target.y = Mathf.Max(0.28f, bHit.point.y + 0.02f);
-                    if (_marchers.ContainsKey(kv.Value)) MoveMarker(kv.Value, target, dt);
-                    else kv.Value.position = target;
+                    if (_marchers.ContainsKey(tr)) MoveMarker(tr, target, dt);
+                    else tr.position = target;
+                }
+            }
+            if (_banditPieces.Count > liveBanditIds.Count)
+            {
+                var staleB = new List<string>();
+                foreach (var kv in _banditPieces)
+                    if (!liveBanditIds.Contains(kv.Key)) staleB.Add(kv.Key);
+                for (int i = 0; i < staleB.Count; i++)
+                {
+                    if (_banditPieces.TryGetValue(staleB[i], out var tr) && tr != null)
+                    {
+                        _marchers.Remove(tr);
+                        _mountedMarchers.Remove(tr);
+                        _wavingFlags.Remove(tr);
+                        _marchDust.Remove(tr);
+                        Destroy(tr.gameObject);
+                    }
+                    _banditPieces.Remove(staleB[i]);
+                }
+            }
+
+            // Bandit Lairs (dynamically spawned/cleared)
+            var liveLairIds = new HashSet<string>();
+            if (_state.lairs != null)
+            {
+                for (int i = 0; i < _state.lairs.Count; i++)
+                {
+                    BanditLairData lair = _state.lairs[i];
+                    if (lair == null) continue;
+                    liveLairIds.Add(lair.id);
+                    if (!_lairPieces.ContainsKey(lair.id) || _lairPieces[lair.id] == null)
+                        SpawnLairPiece(lair, i);
+                }
+            }
+            if (_lairPieces.Count > liveLairIds.Count)
+            {
+                var staleL = new List<string>();
+                foreach (var kv in _lairPieces)
+                    if (!liveLairIds.Contains(kv.Key)) staleL.Add(kv.Key);
+                for (int i = 0; i < staleL.Count; i++)
+                {
+                    if (_lairPieces.TryGetValue(staleL[i], out var tr) && tr != null)
+                    {
+                        _wavingFlags.Remove(tr);
+                        Destroy(tr.gameObject);
+                    }
+                    _lairPieces.Remove(staleL[i]);
+                }
+            }
+
+            // Traders (NPC Caravans, Villager Convoys & Player Clan Caravans)
+            var liveTraderIds = new HashSet<string>();
+            if (_state.traders != null)
+            {
+                for (int i = 0; i < _state.traders.Count; i++)
+                {
+                    TraderPartyData trd = _state.traders[i];
+                    if (trd == null) continue;
+                    liveTraderIds.Add(trd.id);
+                    if (!_traderPieces.TryGetValue(trd.id, out Transform tr) || tr == null)
+                    {
+                        SpawnTraderPiece(trd, i);
+                        if (!_traderPieces.TryGetValue(trd.id, out tr) || tr == null) continue;
+                    }
+                    bool active = trd.recoveryDays <= 0;
+                    tr.gameObject.SetActive(active);
+                    if (!active) continue;
+                    Vector2 tm = MarkerMapPos(trd.x, trd.y, true);
+                    Vector3 tw = CampaignReliefMath.ToWorldPos(_state, tm.x, tm.y, 0.04f);
+                    if (reliefCollider && reliefCollider.Raycast(new Ray(tw + Vector3.up * 20f, Vector3.down), out var tHit, 40f))
+                        tw.y = Mathf.Max(0.28f, tHit.point.y + 0.02f);
+                    MoveMarker(tr, tw, dt);
+                }
+            }
+            if (_traderPieces.Count > liveTraderIds.Count)
+            {
+                var stale = new List<string>();
+                foreach (var kv in _traderPieces)
+                    if (!liveTraderIds.Contains(kv.Key)) stale.Add(kv.Key);
+                for (int i = 0; i < stale.Count; i++)
+                {
+                    if (_traderPieces.TryGetValue(stale[i], out var tr) && tr != null)
+                    {
+                        _marchers.Remove(tr);
+                        _mountedMarchers.Remove(tr);
+                        _wavingFlags.Remove(tr);
+                        _marchDust.Remove(tr);
+                        Destroy(tr.gameObject);
+                    }
+                    _traderPieces.Remove(stale[i]);
                 }
             }
         }
@@ -796,7 +1039,22 @@ namespace RiverMarch.WorldMap
         public void ResetView()
         {
             _center = new Vector2(CampaignConstants.MapCenterX, CampaignConstants.MapCenterY);
-            _zoom = 0.85f;
+            _zoom = 0.64f;
+            ApplyCamera();
+        }
+
+        public void SetStrategicView(bool strategic)
+        {
+            if (strategic)
+            {
+                _center = new Vector2(CampaignConstants.MapCenterX, CampaignConstants.MapCenterY);
+                _zoom = 0.64f;
+            }
+            else
+            {
+                if (_state != null) _center = new Vector2(_state.player.x, _state.player.y);
+                _zoom = 2.15f;
+            }
             ApplyCamera();
         }
 
@@ -814,23 +1072,252 @@ namespace RiverMarch.WorldMap
         public void ApplyCamera()
         {
             if (mapCamera == null) return;
-            float halfW = CampaignConstants.MapCenterX / _zoom;
-            float halfH = CampaignConstants.MapCenterY / _zoom;
+            float halfW = CampaignConstants.MapCenterX / Mathf.Max(0.82f, _zoom);
+            float halfH = CampaignConstants.MapCenterY / Mathf.Max(0.82f, _zoom);
             _center.x = Mathf.Clamp(_center.x, Mathf.Min(halfW, CampaignConstants.MapCenterX), Mathf.Max(CampaignConstants.MapWidth - halfW, CampaignConstants.MapCenterX));
             _center.y = Mathf.Clamp(_center.y, Mathf.Min(halfH, CampaignConstants.MapCenterY), Mathf.Max(CampaignConstants.MapHeight - halfH, CampaignConstants.MapCenterY));
 
             float wx = CampaignReliefMath.ToWorldX(_center.x);
             float wz = CampaignReliefMath.ToWorldZ(_center.y);
-            float detail = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1f, MaxZoom, _zoom));
-            float pitch = Mathf.Lerp(48f, 26f, detail);
+
+            // Mount & Blade / Bannerlord dual-curve zoom:
+            // - Close-up detail (1.40 .. 4.60): low cinematic 46° -> 26° pitch
+            // - Zoomed-out strategic realm map (1.55 -> 0.56): smoothly elevates to 64° & blends Voronoi territory atlas!
+            float detail = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.35f, MaxZoom, _zoom));
+            _strategicBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(StrategicZoomStart, StrategicZoomFull, _zoom));
+            Shader.SetGlobalFloat(StrategicBlendShaderId, _strategicBlend);
+
+            float pitch = Mathf.Lerp(46f, 26f, detail);
+            pitch = Mathf.Lerp(pitch, 64f, _strategicBlend);
             _panScale = CampaignReliefMath.Tilt / Mathf.Sin(pitch * Mathf.Deg2Rad);
             mapCamera.orthographic = false;
-            mapCamera.fieldOfView = Mathf.Lerp(32f, 45f, detail);
+            mapCamera.fieldOfView = Mathf.Lerp(Mathf.Lerp(33f, 45f, detail), 36f, _strategicBlend);
+            mapCamera.farClipPlane = Mathf.Max(640f, 420f + _strategicBlend * 280f);
             float distance = BaseOrthoHalfHeight / (_zoom * Mathf.Tan(mapCamera.fieldOfView * .5f * Mathf.Deg2Rad));
+
+            // Push horizon fog far back in zoomed-out strategic realm view so every faction territory stays vivid & crisp!
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = Color.Lerp(new Color(.68f, .76f, .78f), new Color(.74f, .75f, .70f), _strategicBlend);
+            RenderSettings.fogStartDistance = Mathf.Lerp(distance * .93f, distance * 2.10f, _strategicBlend);
+            RenderSettings.fogEndDistance = Mathf.Lerp(distance * 1.69f + 71f, distance * 4.20f + 180f, _strategicBlend);
             float altitude = CampaignReliefMath.Floor(_state, _center.x, _center.y) * CampaignReliefMath.Unit;
             Vector3 focus = new(wx, Mathf.Lerp(.48f, altitude, detail), wz);
             Quaternion rotation = Quaternion.Euler(pitch, 0, 0);
             mapCamera.transform.SetPositionAndRotation(focus - rotation * Vector3.forward * distance, rotation);
+        }
+
+        private int ComputeTerritoryHash()
+        {
+            if (_state?.cities == null) return 0;
+            unchecked
+            {
+                int h = 17;
+                h = h * 31 + (_state.hasPledge ? (int)_state.pledge + 10 : 1);
+                for (int i = 0; i < _state.cities.Count; i++)
+                {
+                    var c = _state.cities[i];
+                    if (c == null || c.kind == SettlementKind.Relic) continue;
+                    h = h * 31 + (int)c.faction;
+                    h = h * 31 + (c.playerOwned ? 1 : 0);
+                }
+                return h;
+            }
+        }
+
+        private static Color TerritoryFillColor(int bucket) => bucket switch
+        {
+            0 => new Color(0.24f, 0.52f, 0.88f, 1f), // 圣冠王国 (Royal Sapphire)
+            1 => new Color(0.18f, 0.72f, 0.44f, 1f), // 曜石古帝国 (Emerald Jade)
+            2 => new Color(0.86f, 0.28f, 0.24f, 1f), // 绯岚幕府 (Crimson Vermilion)
+            3 => new Color(0.86f, 0.58f, 0.20f, 1f), // 霜牙氏族 (Nordic Amber)
+            _ => new Color(0.92f, 0.76f, 0.26f, 1f), // 玩家自立势力 (Imperial Gold)
+        };
+
+        private static Color TerritoryLabelColor(int bucket) => bucket switch
+        {
+            0 => new Color(0.76f, 0.89f, 1.00f, 1f),
+            1 => new Color(0.72f, 0.96f, 0.78f, 1f),
+            2 => new Color(1.00f, 0.78f, 0.70f, 1f),
+            3 => new Color(1.00f, 0.86f, 0.58f, 1f),
+            _ => new Color(1.00f, 0.92f, 0.54f, 1f),
+        };
+
+        private string TerritoryRealmName(int bucket, int settlementCount) => bucket switch
+        {
+            0 => "圣 冠 王 国",
+            1 => "曜 石 帝 国",
+            2 => "绯 岚 幕 府",
+            3 => "霜 牙 氏 族",
+            _ => string.IsNullOrWhiteSpace(_state?.player?.name)
+                ? (settlementCount >= 3 ? "自 立 王 朝" : "独 立 领 地")
+                : (settlementCount >= 3 ? $"{_state.player.name} · 霸 业" : $"{_state.player.name}部")
+        };
+
+        private int ResolveCityBucket(CityData c)
+        {
+            if (c == null) return 0;
+            if (CampaignRules.IsPlayerOwnedCity(_state, c) && !_state.hasPledge)
+                return 4; // Independent player realm!
+            return (int)c.faction;
+        }
+
+        /// <summary>
+        /// Generates a 256x256 bilinear RGBA32 Voronoi territorial atlas texture in ~1ms:
+        /// - RGB = faction cartographic fill hue
+        /// - A   = smooth continuous border proximity (0 = interior, 0.15..0.55 = saturated inner band, >0.55 = crisp ink frontier!)
+        /// Automatically rebuilds whenever any city changes hands or the player declares independence.
+        /// </summary>
+        public void EnsureTerritoryTexture(bool force)
+        {
+            if (_state?.cities == null || _state.cities.Count == 0) return;
+            int hash = ComputeTerritoryHash();
+            if (!force && hash == _lastTerritoryHash && _territoryTex != null) return;
+            _lastTerritoryHash = hash;
+
+            const int res = 256;
+            if (_territoryTex == null)
+            {
+                _territoryTex = new Texture2D(res, res, TextureFormat.RGBA32, mipChain: false, linear: false)
+                {
+                    name = "WorldMapTerritoryAtlas",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                _territoryPixels = new Color32[res * res];
+            }
+
+            // Collect all territory-projecting settlements & compute weighted realm label centroids
+            int count = _state.cities.Count;
+            var sx = new float[count];
+            var sz = new float[count];
+            var sw = new float[count]; // distance multiplier (lower = larger territory influence)
+            var sb = new int[count];
+            int n = 0;
+
+            var sumX = new float[5];
+            var sumY = new float[5];
+            var sumW = new float[5];
+            var totalCnt = new int[5];
+            var majorCnt = new int[5];
+
+            for (int i = 0; i < count; i++)
+            {
+                var c = _state.cities[i];
+                if (c == null || c.kind == SettlementKind.Relic) continue;
+                int b = ResolveCityBucket(c);
+                sx[n] = CampaignReliefMath.ToWorldX(c.x);
+                sz[n] = CampaignReliefMath.ToWorldZ(c.y);
+                sw[n] = c.kind switch
+                {
+                    SettlementKind.City => 0.92f,
+                    SettlementKind.Castle => 1.06f,
+                    _ => 1.24f
+                };
+                sb[n] = b;
+                n++;
+
+                float labelW = c.kind == SettlementKind.City ? 3.2f : (c.kind == SettlementKind.Castle ? 1.8f : 0.9f);
+                sumX[b] += c.x * labelW;
+                sumY[b] += c.y * labelW;
+                sumW[b] += labelW;
+                totalCnt[b]++;
+                if (c.kind == SettlementKind.City || c.kind == SettlementKind.Castle) majorCnt[b]++;
+            }
+
+            _realmInfos.Clear();
+            for (int b = 0; b < 5; b++)
+            {
+                if (totalCnt[b] == 0 || sumW[b] <= 0.001f) continue;
+                _realmInfos.Add(new RealmTerritoryInfo
+                {
+                    Bucket = b,
+                    Faction = b < 4 ? (FactionId)b : FactionId.Wei,
+                    IsPlayerIndependent = b == 4,
+                    DisplayName = TerritoryRealmName(b, totalCnt[b]),
+                    FillColor = TerritoryFillColor(b),
+                    LabelColor = TerritoryLabelColor(b),
+                    MapX = sumX[b] / sumW[b],
+                    MapY = sumY[b] / sumW[b],
+                    SettlementCount = totalCnt[b],
+                    MajorCount = majorCnt[b]
+                });
+            }
+
+            var fillCols = new Color[5];
+            for (int b = 0; b < 5; b++) fillCols[b] = TerritoryFillColor(b);
+
+            float minX = TerritoryBounds.x;
+            float minZ = TerritoryBounds.y;
+            float spanX = TerritoryBounds.z;
+            float spanZ = TerritoryBounds.w;
+            float invRes = 1f / (res - 1);
+
+            for (int py = 0; py < res; py++)
+            {
+                float vz = minZ + (py * invRes) * spanZ;
+                int row = py * res;
+                for (int px = 0; px < res; px++)
+                {
+                    float vx = minX + (px * invRes) * spanX;
+                    // Gentle organic domain warp so faction borders meander naturally across hills & valleys
+                    float wNoiseX = (Mathf.PerlinNoise(vx * 0.048f + 13.7f, vz * 0.048f + 5.3f) - 0.5f) * 5.2f;
+                    float wNoiseZ = (Mathf.PerlinNoise(vx * 0.048f + 41.2f, vz * 0.048f + 29.1f) - 0.5f) * 5.2f;
+                    float qx = vx + wNoiseX;
+                    float qz = vz + wNoiseZ;
+
+                    float bestD = float.MaxValue;
+                    int bestBucket = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float dx = qx - sx[i];
+                        float dz = qz - sz[i];
+                        float d = Mathf.Sqrt(dx * dx + dz * dz) * sw[i];
+                        if (d < bestD)
+                        {
+                            bestD = d;
+                            bestBucket = sb[i];
+                        }
+                    }
+
+                    // Second closest settlement belonging to a DIFFERENT faction -> continuous border distance!
+                    float rivalD = float.MaxValue;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (sb[i] == bestBucket) continue;
+                        float dx = qx - sx[i];
+                        float dz = qz - sz[i];
+                        float d = Mathf.Sqrt(dx * dx + dz * dz) * sw[i];
+                        if (d < rivalD) rivalD = d;
+                    }
+
+                    float gap = Mathf.Max(0f, rivalD - bestD);
+                    // Encode continuous border proximity into A:
+                    //   gap <= 1.25m -> 0.55..1.00 (bold dark ink national frontier line)
+                    //   gap 1.25..5.6m -> 0.05..0.55 (saturated inner border tint band)
+                    //   gap > 5.6m -> 0.00 (clean translucent interior)
+                    float borderAlpha;
+                    if (rivalD > 1e8f)
+                        borderAlpha = 0f;
+                    else if (gap < 1.35f)
+                        borderAlpha = Mathf.Lerp(1.0f, 0.55f, gap / 1.35f);
+                    else if (gap < 6.0f)
+                        borderAlpha = Mathf.Lerp(0.55f, 0f, (gap - 1.35f) / 4.65f);
+                    else
+                        borderAlpha = 0f;
+
+                    Color fc = fillCols[bestBucket];
+                    _territoryPixels[row + px] = new Color32(
+                        (byte)Mathf.RoundToInt(fc.r * 255f),
+                        (byte)Mathf.RoundToInt(fc.g * 255f),
+                        (byte)Mathf.RoundToInt(fc.b * 255f),
+                        (byte)Mathf.RoundToInt(Mathf.Clamp01(borderAlpha) * 255f));
+                }
+            }
+
+            _territoryTex.SetPixels32(_territoryPixels);
+            _territoryTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            Shader.SetGlobalTexture(TerritoryMapShaderId, _territoryTex);
         }
 
         public Vector3 ProjectToScreen(float mapX, float mapY, float extraHeight = 0f, bool offsetIfInCity = false)

@@ -288,8 +288,8 @@ namespace RiverMarch.Campaign
             new() { Id = "blade_t1", Name = "铁刃重剑",     Tier = ItemTier.T1, Archetype = WeaponArchetype.Greatsword, Damage = 12f, Reach = 2.35f, Range = 2.4f, Interval = 1.05f, Weight = 4.5f, Cost = 14, Wage = 0, VisualWeaponIndex = 2, TwoHanded = true },
             new() { Id = "blade_t2", Name = "破阵大剑",     Tier = ItemTier.T2, Archetype = WeaponArchetype.Greatsword, Damage = 17f, Reach = 2.45f, Range = 2.5f, Interval = 1.02f, Weight = 5.0f, Cost = 28, Wage = 1, VisualWeaponIndex = 2, TwoHanded = true },
             new() { Id = "blade_t3", Name = "东境野太刀",   Tier = ItemTier.T3, Archetype = WeaponArchetype.Greatsword, Damage = 22f, Reach = 2.55f, Range = 2.6f, Interval = 0.98f, Weight = 5.5f, Cost = 46, Wage = 1, VisualWeaponIndex = 11, TwoHanded = true },
-            new() { Id = "blade_t4", Name = "朱漆大薙刀",   Tier = ItemTier.T4, Archetype = WeaponArchetype.Greatsword, Damage = 28f, Reach = 2.60f, Range = 2.7f, Interval = 0.95f, Weight = 6.0f, Cost = 72, Wage = 2, VisualWeaponIndex = 13, TwoHanded = true },
-            new() { Id = "blade_t5", Name = "青龙薙刀",     Tier = ItemTier.T5, Archetype = WeaponArchetype.Greatsword, Damage = 34f, Reach = 2.65f, Range = 2.8f, Interval = 0.92f, Weight = 6.4f, Cost = 110, Wage = 3, VisualWeaponIndex = 12, TwoHanded = true },
+            new() { Id = "blade_t4", Name = "朱漆大薙刀",   Tier = ItemTier.T4, Archetype = WeaponArchetype.Spear     , Damage = 28f, Reach = 2.60f, Range = 2.7f, Interval = 0.95f, Weight = 6.0f, Cost = 72, Wage = 2, VisualWeaponIndex = 13, TwoHanded = true },
+            new() { Id = "blade_t5", Name = "青龙薙刀",     Tier = ItemTier.T5, Archetype = WeaponArchetype.Spear     , Damage = 34f, Reach = 2.65f, Range = 2.8f, Interval = 0.92f, Weight = 6.4f, Cost = 110, Wage = 3, VisualWeaponIndex = 12, TwoHanded = true },
             new() { Id = "blade_sp", Name = "弑神巨刃",     Tier = ItemTier.Special, Archetype = WeaponArchetype.Greatsword, Damage = 44f, Reach = 2.85f, Range = 2.9f, Interval = 0.88f, Weight = 5.8f, Cost = 320, Wage = 5, VisualWeaponIndex = 27, TwoHanded = true },
 
             // Spears / Halberds / Ancient Empire & Eastern polearms
@@ -449,7 +449,7 @@ namespace RiverMarch.Campaign
             TroopKind.Sharpshooter  => new(PersonTier.P2, "bow_t2",   "none",      "armor_t2", "none"),
             TroopKind.Vanguard      => new(PersonTier.P3, "blade_t4", "none",      "armor_t4", "none"),
             TroopKind.Sentinel      => new(PersonTier.P3, "sword_t4", "shield_t4", "armor_t5", "none"),
-            TroopKind.Tiger         => new(PersonTier.P3, "spear_t5", "none",      "armor_t5", "mount_t5"),
+            TroopKind.Tiger         => new(PersonTier.P3, "blade_t5", "none",      "armor_t5", "mount_t5"),
             TroopKind.Ranger        => new(PersonTier.P3, "bow_t4",   "none",      "armor_t2", "none"),
             TroopKind.Scout         => new(PersonTier.P2, "sword_t2", "none",      "armor_t2", "mount_t3"),
             TroopKind.Pikeman       => new(PersonTier.P2, "spear_t3", "none",      "armor_t3", "none"),
@@ -463,10 +463,10 @@ namespace RiverMarch.Campaign
             TroopKind.WhiteHorse    => new(PersonTier.P3, "bow_t4",   "none",      "armor_t2", "mount_t5"),
             TroopKind.WolfRider     => new(PersonTier.P3, "bow_t3",   "none",      "armor_t4", "mount_t4"),
             TroopKind.LiangRider    => new(PersonTier.P3, "spear_t5", "none",      "armor_t5", "mount_t4"),
-            TroopKind.Halberd       => new(PersonTier.P2, "spear_t2", "none",      "armor_t2", "none"),
-            TroopKind.PalaceGuard   => new(PersonTier.P3, "spear_t5", "none",      "armor_t5", "none"),
+            TroopKind.Halberd       => new(PersonTier.P2, "spear_t4", "none",      "armor_t2", "none"),
+            TroopKind.PalaceGuard   => new(PersonTier.P3, "spear_t4", "none",      "armor_t5", "none"),
             TroopKind.Axe           => new(PersonTier.P1, "axe_t2",   "none",      "armor_t2", "none"),
-            TroopKind.Danyang       => new(PersonTier.P3, "axe_t4",   "shield_t3", "armor_t4", "none"),
+            TroopKind.Danyang       => new(PersonTier.P3, "blade_t3", "none",      "armor_t4", "none"),
             TroopKind.Shanyue       => new(PersonTier.P2, "axe_t3",   "none",      "armor_t2", "none"),
             TroopKind.Rattan        => new(PersonTier.P2, "sword_t2", "shield_t3", "armor_t2", "none"),
             TroopKind.Qiang         => new(PersonTier.P2, "spear_t3", "none",      "armor_t2", "mount_t3"),
@@ -509,10 +509,10 @@ namespace RiverMarch.Campaign
             float penaltyFrac = Mathf.Clamp(overload / Mathf.Max(8f, p.CarryCapacity) * 0.36f, 0f, maxPenalty);
 
             float equipHp = sh.HpBonus + ar.HpBonus + mt.HpBonus + ha.HpBonus;
-            float equipDef = sh.Defense + aDefClamp(ar.Defense + mt.Defense + ha.Defense);
+            float equipDef = sh.Defense + ar.Defense + mt.Defense + ha.Defense;
             float speed = p.BaseSpeedMult * mt.SpeedMult * ha.SpeedMult * (1f - penaltyFrac);
 
-            return new UnitStatBreakdown
+            var total = new UnitStatBreakdown
             {
                 PersonTier = pTier,
                 Role = role,
@@ -544,8 +544,54 @@ namespace RiverMarch.Campaign
                 Cost = p.BaseCost + w.Cost + sh.Cost + ar.Cost + mt.Cost + ha.Cost,
                 Wage = p.BaseWage + w.Wage + sh.Wage + ar.Wage + mt.Wage + ha.Wage,
             };
+            ApplyTroopBudget(ref total, w.Archetype, w.TwoHanded, mt, ha);
+            return total;
         }
 
-        private static float aDefClamp(float v) => v;
+        // Equipment scores are also used for the hero. Convert only troop builds to
+        // the same units as the authored roster. Mount mass already drives charge impact.
+        internal const float BodyHealthShare = .72f;
+        internal const float HorseHealthShare = .22f;
+        internal const float ArmorDefenseShare = .42f;
+        internal const float HorseDefenseShare = .10f;
+
+        internal static float WeaponContribution(WeaponArchetype kind, float rating, bool twoHanded)
+        {
+            float factor = kind switch
+            {
+                WeaponArchetype.Bow => .54f,
+                WeaponArchetype.Crossbow => .64f,
+                WeaponArchetype.Spear => .60f,
+                WeaponArchetype.Unarmed => .34f,
+                _ => twoHanded ? .68f : .56f
+            };
+            return Mathf.Round(rating * factor);
+        }
+
+        internal static void ApplyTroopBudget(ref UnitStatBreakdown b, WeaponArchetype kind, bool twoHanded,
+            EquipMountDef mount, HorseArmorDef barding)
+        {
+            if (b.PersonTier == PersonTier.Special) return;
+            var person = GetPersonTier(b.PersonTier);
+            float horseHp = mount.HpBonus + barding.HpBonus;
+            float horseDef = mount.Defense + barding.Defense;
+            if (kind is WeaponArchetype.Bow or WeaponArchetype.Crossbow)
+                b.PersonHp = Mathf.Round(b.PersonHp * .80f);
+            b.EquipHp = Mathf.Round((b.EquipHp - horseHp) * BodyHealthShare + horseHp * HorseHealthShare);
+            b.FinalHp = b.PersonHp + b.EquipHp;
+            b.PersonDamage = Mathf.Round(b.PersonDamage * .46f);
+            b.EquipDamage = WeaponContribution(kind, b.EquipDamage, twoHanded);
+            b.FinalDamage = b.PersonDamage + b.EquipDamage;
+            b.PersonDefense = Mathf.Round(b.PersonDefense * .50f);
+            b.EquipDefense = Mathf.Round((b.EquipDefense - horseDef) * ArmorDefenseShare + horseDef * HorseDefenseShare);
+            b.FinalDefense = b.PersonDefense + b.EquipDefense;
+
+            // Mounted movement already uses cavalry speed and acceleration in the field.
+            if (b.Mounted)
+                b.FinalSpeedMult = Mathf.Clamp(b.FinalSpeedMult / mount.SpeedMult *
+                    Mathf.Lerp(1f, mount.SpeedMult, .50f), .7f, 1.34f);
+            b.Cost = person.BaseCost + Mathf.RoundToInt((b.Cost - person.BaseCost) * .23f);
+            b.Wage = person.BaseWage + Mathf.RoundToInt((b.Wage - person.BaseWage) * .35f);
+        }
     }
 }

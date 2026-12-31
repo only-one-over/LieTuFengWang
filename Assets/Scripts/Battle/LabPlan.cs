@@ -17,7 +17,7 @@ namespace RiverMarch.Battle
         public int general, breed = 1, armor, irons, reins;
         public FactionId enemy = FactionId.Wei;
         public Outfit gear = new();
-        public bool mounted, commander = true;
+        public bool mounted, commander = true, citySiegeSim;
         public int distance = 64;
         public int slot;
         public int[] opening = { 1, 1, 1, 1, 1, 1 };
@@ -34,10 +34,17 @@ namespace RiverMarch.Battle
 
         public void EnsureCustom()
         {
-            if (customBlue == null || customBlue.Length != CustomTroopLibrary.SlotCount)
-                customBlue = new int[CustomTroopLibrary.SlotCount];
-            if (customRed == null || customRed.Length != CustomTroopLibrary.SlotCount)
-                customRed = new int[CustomTroopLibrary.SlotCount];
+            int size = Mathf.Clamp(Mathf.Max(customBlue?.Length ?? 0, customRed?.Length ?? 0),
+                CustomTroopLibrary.MinSlotCount, CustomTroopLibrary.MaxSlotCount);
+            ResizeCustom(size);
+        }
+
+        // Preserve counts when opening a four-slot plan in an expanded workshop.
+        public void ResizeCustom(int slotCount)
+        {
+            int size = Mathf.Clamp(slotCount, CustomTroopLibrary.MinSlotCount, CustomTroopLibrary.MaxSlotCount);
+            if (customBlue?.Length != size) Array.Resize(ref customBlue, size);
+            if (customRed?.Length != size) Array.Resize(ref customRed, size);
         }
 
         public int CustomTotal(bool ally)
@@ -73,11 +80,14 @@ namespace RiverMarch.Battle
         {
             Save();
             var off=CampaignCatalog.Officers[general];
+            bool useCitySiege = map == BattleFieldKind.Siege;
+            citySiegeSim = useCitySiege;
             CampaignRuntime.Ensure().LaunchBattle(new BattleLaunchRequest {
                 Lab=this, Field=map, Mode=BattleModeKind.Muster1000,
-                Title="演武场 · "+CampaignCatalog.FieldName(map),
+                CitySiegeSim=useCitySiege,
+                Title=useCitySiege ? "演武场 · 城市攻坚（自建城）" : "演武场 · "+CampaignCatalog.FieldName(map),
                 PreferredGeneralIndex=off.GeneralPrefabIndex, PlayerArmyName=off.Army,
-                PlayerOutfit=gear, EnemyFaction=enemy, BossName="敌军主将",
+                PlayerOutfit=gear, EnemyFaction=enemy, BossName="守城主将",
                 AllyRoster=blue.Clone(),EnemyRoster=red.Clone()
             });
         }
@@ -86,9 +96,7 @@ namespace RiverMarch.Battle
         {
             var runtime=CampaignRuntime.FindExisting();
             if (runtime) runtime.ClearPendingBattle();
-            Time.timeScale=1;
-            Time.fixedDeltaTime=.02f;
-            SceneManager.LoadScene(Scene);
+            CampaignRuntime.NavigateTo(Scene);
         }
     }
 }

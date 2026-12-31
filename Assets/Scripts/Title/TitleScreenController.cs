@@ -1,5 +1,9 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using RiverMarch.Audio;
 using RiverMarch.Campaign;
+using RiverMarch.City;
 using RiverMarch.Mobile;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -41,6 +45,33 @@ namespace RiverMarch.Title
 
             if (showcaseCamera == null) showcaseCamera = Camera.main;
             BuildUi();
+
+            if (!Application.isEditor)
+            {
+                PrewarmSharedAssetsAsync(this.GetCancellationTokenOnDestroy()).Forget();
+            }
+        }
+
+        private static async UniTaskVoid PrewarmSharedAssetsAsync(CancellationToken ct)
+        {
+            try
+            {
+                // Let the Title screen render smoothly first before background-warming heavy shared prefabs.
+                await UniTask.Yield(PlayerLoopTiming.PostLateUpdate, ct);
+                await ResourceCache.LoadAsync<GameObject>("ModularHero/CustomHero", ct);
+                await ResourceCache.LoadAsync<GameObject>("HorsePro/ProWarHorse", ct);
+                await ResourceCache.LoadAsync<GameObject>("Soldiers/Humanoid/Rider", ct);
+                await ResourceCache.LoadAsync<GameObject>("Soldiers/Humanoid/Raider", ct);
+                await ResourceCache.LoadAsync<CityBuildingCatalog>("City/CityBuildingCatalog", ct);
+                await ResourceCache.LoadAsync<GameObject>("Soldiers/Humanoid/T2_Shield", ct);
+                await ResourceCache.LoadAsync<GameObject>("Soldiers/Humanoid/T1_Militia", ct);
+                await ResourceCache.LoadAsync<RiverMarch.Battle.Arsenal>("RiverMarch/Arsenal", ct);
+                await ResourceCache.LoadAsync<RiverMarch.Battle.ModularHeroBatCatalog>(RiverMarch.Battle.ModularHeroBatCatalog.ResourcePath, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // Title exited before prewarm finished; remaining assets will load on demand and cache.
+            }
         }
 
         private void OnDestroy()
@@ -134,13 +165,13 @@ namespace RiverMarch.Title
             // Left-aligned vertical title & minimalist AAA editorial ink-wash menu (lets the valley painting breathe!)
             const float leftX = 82f;
 
-            Text kicker = _skin.Label(_safe, "低 魔 奇 幻   ·   四 境 争 锋", 14, new Color(UiSkin.Brass.r, UiSkin.Brass.g, UiSkin.Brass.b, 0.88f), TextAnchor.UpperLeft, false, false);
+            Text kicker = _skin.Label(_safe, "四 境 烽 烟   ·   群 雄 逐 鹿", 14, new Color(UiSkin.Brass.r, UiSkin.Brass.g, UiSkin.Brass.b, 0.88f), TextAnchor.UpperLeft, false, false);
             UiSkin.AnchorRect(kicker.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(leftX + 4f, 228f), new Vector2(420f, 24f));
 
-            Text title = _skin.DisplayLabel(_safe, "裂土纪元", 92, new Color(0.96f, 0.92f, 0.83f, 1f), TextAnchor.UpperLeft, true);
+            Text title = _skin.DisplayLabel(_safe, "裂土封王", 92, new Color(0.96f, 0.92f, 0.83f, 1f), TextAnchor.UpperLeft, true);
             UiSkin.AnchorRect(title.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(leftX, 178f), new Vector2(440f, 102f));
 
-            RectTransform seal = _skin.SealBadge(_safe, "裂", 40f, UiSkin.SealRed);
+            RectTransform seal = _skin.SealBadge(_safe, "王", 40f, UiSkin.SealRed);
             UiSkin.AnchorRect(seal, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(leftX + 382f, 164f), new Vector2(40f, 40f));
 
             // Tapered antique-gold hairline rule beneath title
@@ -157,20 +188,20 @@ namespace RiverMarch.Title
             Sprite primaryWash = MakeHorizontalGradient(96, new Color(0.54f, 0.14f, 0.10f, 0.72f), new Color(0.54f, 0.14f, 0.10f, 0.0f));
             Sprite idleWash = MakeHorizontalGradient(96, new Color(0.06f, 0.05f, 0.04f, 0.42f), new Color(0.06f, 0.05f, 0.04f, 0.0f));
 
-            MakeEditorialMenuItem("新 游 戏", "起兵裂土", leftX, startY, btnW, btnH, true, true, primaryWash, OpenNewGameModal);
+            MakeEditorialMenuItem("新 游 戏", "起兵称雄", leftX, startY, btnW, btnH, true, true, primaryWash, OpenNewGameModal);
 
             bool hasSave = saved != null;
-            MakeEditorialMenuItem("继 续 游 戏", hasSave ? $"第 {saved.day} 日" : "暂无存档", leftX, startY - stepY, btnW, btnH, false, hasSave, idleWash, OnContinueClicked);
+            MakeEditorialMenuItem("继 续 游 戏", hasSave ? $"第 {saved.day} 日" : "无档", leftX, startY - stepY, btnW, btnH, false, hasSave, idleWash, OnContinueClicked);
 
-            MakeEditorialMenuItem("读 取 存 档", "查看卷宗", leftX, startY - stepY * 2f, btnW, btnH, false, true, idleWash, () => OpenLoadModal(saved, peekErr));
+            MakeEditorialMenuItem("读 取 存 档", "卷宗", leftX, startY - stepY * 2f, btnW, btnH, false, true, idleWash, () => OpenLoadModal(saved, peekErr));
 
-            MakeEditorialMenuItem("自 定 义 战 场", "演武沙盘", leftX, startY - stepY * 3f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.LabPlan.Enter);
+            MakeEditorialMenuItem("自 定 义 战 场", "演武", leftX, startY - stepY * 3f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.LabPlan.Enter);
 
-            MakeEditorialMenuItem("人 物 编 辑", "主将工坊", leftX, startY - stepY * 4f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.CharacterForgeController.Enter);
+            MakeEditorialMenuItem("人 物 编 辑", "塑形", leftX, startY - stepY * 4f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.CharacterForgeController.Enter);
 
-            MakeEditorialMenuItem("兵 种 编 辑", "3D 兵模", leftX, startY - stepY * 5f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.TroopForgeController.Enter);
+            MakeEditorialMenuItem("兵 种 编 辑", "校兵", leftX, startY - stepY * 5f, btnW, btnH, false, true, idleWash, RiverMarch.Battle.TroopForgeController.Enter);
 
-            _statusText = _skin.Label(_safe, "裂土纪元  ·  圣冠 · 曜石 · 绯岚 · 霜牙", 13, new Color(UiSkin.Muted.r, UiSkin.Muted.g, UiSkin.Muted.b, 0.68f), TextAnchor.MiddleLeft, false, false);
+            _statusText = _skin.Label(_safe, "裂土封王  ·  圣冠 · 曜石 · 绯岚 · 霜牙", 13, new Color(UiSkin.Muted.r, UiSkin.Muted.g, UiSkin.Muted.b, 0.68f), TextAnchor.MiddleLeft, false, false);
             UiSkin.AnchorRect(_statusText.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(32f, 18f), new Vector2(460f, 24f));
 
             // Quiet, sleek top-right audio link
@@ -259,7 +290,7 @@ namespace RiverMarch.Title
             }
         }
 
-        private int _selectedOrigin;
+        private PlayerCulture _selectedCulture = PlayerCulture.Crownhold;
 
         private void BuildNewGameModal(bool hasSave)
         {
@@ -274,51 +305,91 @@ namespace RiverMarch.Title
             dimBtn.transition = Selectable.Transition.None;
             dimBtn.onClick.AddListener(() => _newGameModal.SetActive(false));
 
-            RectTransform panel = _skin.Box(root, "PickerPanel", UiSkin.LacquerSolid, UiSkin.BrassDim, 1.5f, true);
-            UiSkin.AnchorRect((RectTransform)panel.parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(680f, 360f));
+            RectTransform panel = _skin.Box(root, "PickerPanel", UiSkin.LacquerSolid, UiSkin.BrassDim, 1.6f, true);
+            UiSkin.AnchorRect((RectTransform)panel.parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820f, 500f));
 
-            Text head = _skin.DisplayLabel(panel, "起 兵 誓 师", 34, UiSkin.Parchment, TextAnchor.MiddleCenter, true);
-            UiSkin.AnchorRect(head.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(360f, 44f));
+            Text stepBadge = _skin.Label(panel, "一 · 择邦    二 · 塑形    三 · 授艺", 13, UiSkin.Brass, TextAnchor.MiddleCenter, true, false);
+            UiSkin.AnchorRect(stepBadge.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -14f), new Vector2(460f, 22f));
+
+            Text head = _skin.DisplayLabel(panel, "择 邦 起 兵", 32, UiSkin.Parchment, TextAnchor.MiddleCenter, true);
+            UiSkin.AnchorRect(head.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -38f), new Vector2(480f, 40f));
 
             Button closeBtn = _skin.Btn(panel, "关闭", UiSkin.Slate, () => _newGameModal.SetActive(false), 14, UiSkin.Muted, UiSkin.BrassDim);
-            UiSkin.AnchorRect((RectTransform)closeBtn.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -18f), new Vector2(76f, 34f));
+            UiSkin.AnchorRect((RectTransform)closeBtn.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -18f), new Vector2(74f, 32f));
 
-            var recipe = RiverMarch.Battle.ModularHeroRecipe.Load();
-            string genderStr = recipe.gender == 0 ? "男将" : "女将";
-            Text heroSummary = _skin.Label(panel,
-                $"当前主将：<color=#F5D694>{recipe.heroName}</color>（{genderStr} · 身高 {recipe.heightScale:F2}x · 体格 {recipe.widthScale:F2}x）\n出战主角将直接使用你在「主将工坊」捏造的外观与兵器",
-                15, UiSkin.Parchment, TextAnchor.MiddleCenter, false, true);
-            UiSkin.AnchorRect(heroSummary.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -72f), new Vector2(580f, 52f));
+            CultureDef[] cultures = HeroProgressionSystem.Cultures;
+            var cardBtns = new Button[cultures.Length];
+            Text detailText = _skin.Label(panel, "", 14, UiSkin.BrassBright, TextAnchor.MiddleCenter, false, true);
+            UiSkin.AnchorRect(detailText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 80f), new Vector2(760f, 48f));
 
-            // Origin specialization selector (keeps 3 tactical starting bonuses without fixed preset generals!)
-            string[] origins = { "游骑先锋 · 轻骑移速 +25%", "步军统领 · 步卒体力 +12", "神射都尉 · 弓手射程 +35%" };
-            string[] armies = { "步 5 · 骑 8 · 弓 3", "步 10 · 骑 3 · 弓 3", "步 6 · 骑 2 · 弓 8" };
-            var originBtns = new Button[3];
-            Text troopHint = _skin.Label(panel, $"初始部众：{armies[_selectedOrigin]}", 14, UiSkin.Brass, TextAnchor.MiddleCenter, false, false);
-            UiSkin.AnchorRect(troopHint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 94f), new Vector2(460f, 26f));
-
-            for (int i = 0; i < 3; i++)
+            void RefreshCultureCards()
             {
-                int idx = i;
-                float ox = (i - 1) * 204f;
-                originBtns[i] = _skin.Btn(panel, origins[i], i == _selectedOrigin ? UiSkin.GoldBtn : UiSkin.LacquerCard, () =>
+                CultureDef cur = HeroProgressionSystem.GetCulture(_selectedCulture);
+                for (int k = 0; k < cultures.Length; k++)
                 {
-                    _selectedOrigin = idx;
-                    for (int k = 0; k < 3; k++)
-                        originBtns[k].targetGraphic.color = k == _selectedOrigin ? UiSkin.GoldBtn : UiSkin.LacquerCard;
-                    troopHint.text = $"初始部众：{armies[_selectedOrigin]}";
-                }, 13, UiSkin.Parchment, UiSkin.BrassDim);
-                UiSkin.AnchorRect((RectTransform)originBtns[i].transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(ox, -16f), new Vector2(194f, 52f));
+                    bool sel = cultures[k].Culture == _selectedCulture;
+                    if (cardBtns[k] != null && cardBtns[k].targetGraphic != null)
+                        cardBtns[k].targetGraphic.color = sel ? UiSkin.GoldBtn : UiSkin.LacquerCard;
+                }
+                string attrStr = BuildCultureAttrText(cur);
+                detailText.text = $"<b><color=#F5D694>{cur.Name}</color></b>（{cur.Title}）  ·  初始部众：步 {cur.StartInfantry} · 骑 {cur.StartCavalry} · 弓 {cur.StartArcher}  ·  出身属性：{attrStr}\n<color=#E6D7B8>{cur.Lore}</color>";
             }
 
-            Button forgeBtn = _skin.Btn(panel, "跳过捏脸直接起兵", UiSkin.Slate, () => OnStartOfficer(_selectedOrigin), 15, UiSkin.Parchment, UiSkin.BrassDim);
-            UiSkin.AnchorRect((RectTransform)forgeBtn.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-128f, 26f), new Vector2(220f, 44f));
+            // 2x2 Culture Selection Cards
+            const float cardW = 376f;
+            const float cardH = 122f;
+            for (int i = 0; i < cultures.Length; i++)
+            {
+                CultureDef cd = cultures[i];
+                int col = i % 2;
+                int row = i / 2;
+                float cx = (col == 0 ? -1f : 1f) * (cardW * 0.5f + 10f);
+                float cy = (row == 0 ? 1f : -1f) * (cardH * 0.5f + 8f) + 22f;
 
-            string startTxt = hasSave ? "开始捏脸（覆盖存档）" : "开始捏脸（定制主角）";
-            Button startBtn = _skin.Btn(panel, startTxt, UiSkin.SealRed, () => RiverMarch.Battle.CharacterForgeController.EnterNewGame(_selectedOrigin), 17, UiSkin.Parchment, UiSkin.Brass);
-            UiSkin.AnchorRect((RectTransform)startBtn.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(128f, 26f), new Vector2(220f, 44f));
+                string label = $"<b><size=17>{cd.Name}</size></b>  <size=12><color=#D8C59B>{cd.Title}</color></size>\n"
+                             + $"<size=13><color=#F5D694>{cd.BonusSummary}</color></size>\n"
+                             + $"<size=12><color=#B8AFA0>初始部众：步{cd.StartInfantry} 骑{cd.StartCavalry} 弓{cd.StartArcher} · 专长【{HeroProgressionSystem.SkillName(cd.SignatureSkill)}】</color></size>";
+
+                cardBtns[i] = _skin.Btn(panel, label, cd.Culture == _selectedCulture ? UiSkin.GoldBtn : UiSkin.LacquerCard, () =>
+                {
+                    _selectedCulture = cd.Culture;
+                    RefreshCultureCards();
+                }, 13, UiSkin.Parchment, UiSkin.BrassDim);
+                var btnTxt = cardBtns[i].GetComponentInChildren<Text>();
+                if (btnTxt != null)
+                {
+                    btnTxt.alignment = TextAnchor.MiddleLeft;
+                    UiSkin.SetOffsets(btnTxt.rectTransform, 16f, 8f, 14f, 8f);
+                }
+                UiSkin.AnchorRect((RectTransform)cardBtns[i].transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(cx, cy), new Vector2(cardW, cardH));
+            }
+
+            RefreshCultureCards();
+
+            Button quickBtn = _skin.Btn(panel, "直接起兵", UiSkin.Slate, () => OnStartCultureQuick(_selectedCulture), 15, UiSkin.Parchment, UiSkin.BrassDim);
+            UiSkin.AnchorRect((RectTransform)quickBtn.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-150f, 22f), new Vector2(236f, 44f));
+
+            string nextTxt = hasSave ? "塑形起兵（覆档）" : "下一步 · 塑形";
+            Button nextBtn = _skin.Btn(panel, nextTxt, UiSkin.SealRed, () =>
+            {
+                GameAudioManager.FindExisting()?.PlayUi(UiSoundKind.Recruit);
+                RiverMarch.Battle.CharacterForgeController.EnterNewGame(_selectedCulture);
+            }, 17, UiSkin.Parchment, UiSkin.Brass);
+            UiSkin.AnchorRect((RectTransform)nextBtn.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(142f, 22f), new Vector2(276f, 44f));
 
             _newGameModal.SetActive(false);
+        }
+
+        private static string BuildCultureAttrText(CultureDef cd)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int a = 0; a < 4; a++)
+            {
+                if (cd.BaseAttrBonus[a] <= 0) continue;
+                if (sb.Length > 0) sb.Append(" · ");
+                sb.Append($"{HeroProgressionSystem.AttributeName((HeroAttributeKind)a)} +{cd.BaseAttrBonus[a]}");
+            }
+            return sb.Length > 0 ? sb.ToString() : "均衡";
         }
 
         private void BuildLoadModal(CampaignState saved, string peekErr)
@@ -344,7 +415,7 @@ namespace RiverMarch.Title
             if (saved != null)
             {
                 OfficerDef off = CampaignCatalog.FindOfficer(saved.player.name);
-                body = $"自动存档  ·  {off.Name}（{saved.player.name}）\n第 {saved.day} 日   平匪 {saved.victories}/3   兵力 {saved.player.troops.Total}   军资 {saved.player.gold}";
+                body = $"自动存档  ·  {off.Name}（{saved.player.name}）\n第 {saved.day} 日   平匪 {saved.victories}   兵力 {saved.player.troops.Total}   军资 {saved.player.gold}";
             }
             else if (!string.IsNullOrEmpty(peekErr))
             {
@@ -352,7 +423,7 @@ namespace RiverMarch.Title
             }
             else
             {
-                body = "当前暂无可读取的战役存档。\n请先点击「新游戏」起兵开局。";
+                body = "暂无存档卷宗。";
             }
 
             Text info = _skin.Label(panel, body, 16, saved != null ? UiSkin.Parchment : UiSkin.Muted, TextAnchor.MiddleCenter, false, true);
@@ -437,10 +508,10 @@ namespace RiverMarch.Title
             }
         }
 
-        private void OnStartOfficer(int officerIndex)
+        private void OnStartCultureQuick(PlayerCulture culture)
         {
             GameAudioManager.FindExisting()?.PlayUi(UiSoundKind.Recruit);
-            _runtime?.StartNewCampaign(officerIndex);
+            _runtime?.StartNewCampaign(culture, null);
         }
     }
 }

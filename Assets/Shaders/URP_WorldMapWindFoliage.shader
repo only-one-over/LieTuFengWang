@@ -94,8 +94,10 @@ Shader "RiverMarch/URP_WorldMapWindFoliage"
                 half ndl = saturate((half)dot(normalWS, mainLight.direction));
                 half sh = lerp(0.45h, 1.0h, mainLight.shadowAttenuation);
 
-                half3 ambient = half3(0.24h, 0.28h, 0.36h);
-                half3 col = albedo * (mainLight.color * (0.16h + 0.84h * ndl) * sh + ambient);
+                half canopy = smoothstep(.012h, .088h, albedo.g - albedo.b);
+                albedo = lerp(albedo, albedo * half3(1.17h, 1.18h, .94h) + half3(.026h, .050h, .015h), canopy);
+                half3 ambient = half3(.32h, .37h, .44h);
+                half3 col = albedo * (mainLight.color * (.23h + .77h * ndl) * sh + ambient);
 
                 col = MixFog(min(col, half3(4.0h, 4.0h, 4.0h)), IN.fogFactor);
                 return half4(col, 1.0h);

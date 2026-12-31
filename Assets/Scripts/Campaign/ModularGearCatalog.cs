@@ -60,6 +60,19 @@ namespace RiverMarch.Campaign
         public readonly int Wage;
         public readonly bool TwoHanded;
 
+        // From the start of one attack to the next, including recovery or reloading.
+        public float AttackInterval => Archetype switch
+        {
+            WeaponArchetype.Unarmed => .64f,
+            WeaponArchetype.Crossbow => 2.12f,
+            WeaponArchetype.Bow => 1.46f,
+            WeaponArchetype.Spear => .75f + Weight * .052f,
+            WeaponArchetype.Greatsword => .78f + Weight * .055f,
+            WeaponArchetype.Axe when !TwoHanded => .68f + Weight * .061f,
+            WeaponArchetype.Axe => .77f + Weight * .068f,
+            _ => .56f + Weight * .094f
+        };
+
         public ModularWeaponStat(int visualIndex, string name, ItemTier tier, WeaponArchetype arch, float dmg, float reach, float range, float weight, int cost, int wage, bool twoHanded)
         {
             VisualIndex = visualIndex;
@@ -230,8 +243,8 @@ namespace RiverMarch.Campaign
             new(9,  "禁军玄剑",   ItemTier.T4,      WeaponArchetype.Sword,      22f, 2.2f, 2.4f, 3.2f, 60,  2, false),
             new(10, "古王圣剑",   ItemTier.T5,      WeaponArchetype.Sword,      27f, 2.25f,2.4f, 3.4f, 92,  2, false),
             new(11, "东境野太刀", ItemTier.T3,      WeaponArchetype.Greatsword, 22f, 2.55f,2.6f, 5.5f, 46,  1, true),
-            new(12, "青龙薙刀",   ItemTier.T5,      WeaponArchetype.Greatsword, 34f, 2.65f,2.8f, 6.4f, 110, 3, true),
-            new(13, "朱漆薙刀",   ItemTier.T4,      WeaponArchetype.Greatsword, 28f, 2.60f,2.7f, 6.0f, 72,  2, true),
+            new(12, "青龙薙刀",   ItemTier.T5,      WeaponArchetype.Spear,      34f, 2.65f,2.8f, 6.4f, 110, 3, true),
+            new(13, "朱漆薙刀",   ItemTier.T4,      WeaponArchetype.Spear,      28f, 2.60f,2.7f, 6.0f, 72,  2, true),
             new(14, "十文字画戟", ItemTier.T4,      WeaponArchetype.Spear,      25f, 3.15f,3.1f, 5.2f, 68,  2, true),
             new(15, "玄铁长枪",   ItemTier.T3,      WeaponArchetype.Spear,      19f, 3.05f,3.0f, 4.6f, 42,  1, true),
             new(16, "龙胆重矛",   ItemTier.T5,      WeaponArchetype.Spear,      31f, 3.25f,3.2f, 5.4f, 105, 3, true),
@@ -421,23 +434,29 @@ namespace RiverMarch.Campaign
                 Wage = p.BaseWage + w.Wage + sh.Wage + aWage + mt.Wage + ha.Wage,
             };
 
+            EquipmentCatalog.ApplyTroopBudget(ref total, w.Archetype, w.TwoHanded, mt, ha);
+            bool regular = pTier != PersonTier.Special;
+            float armorHealth = regular ? EquipmentCatalog.BodyHealthShare : 1f;
+            float armorDefense = regular ? EquipmentCatalog.ArmorDefenseShare : 1f;
+            float mountHealth = regular ? EquipmentCatalog.HorseHealthShare : 1f;
+            float mountDefense = regular ? EquipmentCatalog.HorseDefenseShare : 1f;
             return new ModularBreakdown
             {
                 Total = total,
-                ArmorHp = aHp,
-                ArmorDefense = aDef,
+                ArmorHp = aHp * armorHealth,
+                ArmorDefense = aDef * armorDefense,
                 ArmorWeight = aW,
                 ArmorCost = aCost,
                 ArmorWage = aWage,
-                WeaponDamage = w.Damage,
+                WeaponDamage = total.EquipDamage,
                 WeaponWeight = w.Weight,
-                ShieldHp = sh.HpBonus,
-                ShieldDefense = sh.Defense,
+                ShieldHp = sh.HpBonus * armorHealth,
+                ShieldDefense = sh.Defense * armorDefense,
                 ShieldWeight = sh.Weight,
-                MountHp = mt.HpBonus,
-                MountDefense = mt.Defense,
-                MountArmorHp = ha.HpBonus,
-                MountArmorDefense = ha.Defense,
+                MountHp = mt.HpBonus * mountHealth,
+                MountDefense = mt.Defense * mountDefense,
+                MountArmorHp = ha.HpBonus * mountHealth,
+                MountArmorDefense = ha.Defense * mountDefense,
                 EquippedArmorCount = count,
                 FreeMode = freeMode
             };

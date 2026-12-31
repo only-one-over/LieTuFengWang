@@ -7,6 +7,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Char_Eye_Brown
+    second: {fileID: 2100000, guid: 3037be69534429f4aa3e2dd079cb5ff4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Mod_Apron_HanShuo
     second: {fileID: 2100000, guid: a09c4f88887a0034d9cd7ac3cf935677, type: 2}
   - first:
@@ -59,6 +64,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Mod_Tasset_ShenHeng
     second: {fileID: 2100000, guid: e250862ec6a67a04a94193e848cb90d6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: ShenHeng_Head
+    second: {fileID: 2100000, guid: 25576722fa23d1945b4e06492cdc4160, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -792,7 +802,7 @@ ModelImporter:
     maximumMeshLod: -1
     importUVs: -1
     importVertexColors: 1
-    meshOptimizationFlags: -1
+    meshOptimizationFlags: -2
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001

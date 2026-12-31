@@ -1,9 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using Nebukam.ORCA;
 using RiverMarch.Combat;
 using RiverMarch.Mobile;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Debug = UnityEngine.Debug;
 
 namespace RiverMarch.Battle
 {
@@ -35,14 +40,25 @@ namespace RiverMarch.Battle
 
     /// <summary>
     /// High-performance crowd manager combining:
-    /// 1. O(N) zero-GC spatial hash grid for soldier neighbor separation (replaces O(N^2) scan)
-    /// 2. Single-draw-call GPU-instanced soft dark Blob Shadows (contact shadows) under all warriors
-    /// 3. Seamless distance-based SkinnedMeshRenderer <-> GPU-instanced BAT (Bone Animation Texture) switching
-    ///    scaled by MobileQualityTier, with linear-space faction/armor colors & per-soldier 2x2 face index.
+    /// 1. N:ORCA (Nebukam.ORCA v2.0.1, Burst/Jobs, AxisPair.XZ) multithreaded collision avoidance
+    ///    with strict layer isolation (Ground vs WallTop vs RammerHull vs RammerCrew vs FriendlyCavalry)
+    /// 2. Event-driven GPU macro flow field (BattleFlowField / NativeFlowField, 2m grid, AsyncGPUReadback)
+    /// 3. O(N) zero-GC spatial hash grid for fast combat targeting & cavalry charge queries
+    /// 4. Single-draw-call GPU-instanced Blob Shadows & distance-based GPU BAT crowd rendering
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public sealed class SoldierCrowdManager : MonoBehaviour
     {
+        public const ORCALayer LayerGroundAlly = ORCALayer.L0;
+        public const ORCALayer LayerGroundEnemy = ORCALayer.L1;
+        public const ORCALayer LayerWallTop = ORCALayer.L2;
+        public const ORCALayer LayerRammerHull = ORCALayer.L3;
+        public const ORCALayer LayerRammerCrew = ORCALayer.L4;
+        public const ORCALayer LayerFriendlyCavalry = ORCALayer.L5;
+        public const ORCALayer LayerHero = ORCALayer.L6;
+        public const ORCALayer LayerArcherAlly = ORCALayer.L7;
+        private const ORCALayer MaskAllGround = LayerGroundAlly | LayerGroundEnemy | LayerFriendlyCavalry | LayerArcherAlly;
+
         private const int ArchetypeCount = 18;
         private const int MaxBatchInstances = 1023;
         private const int MaxShadowInstances = 1023;
@@ -86,17 +102,69 @@ namespace RiverMarch.Battle
         private BattleSoldier[] _gridSoldiers = new BattleSoldier[512];
         private Vector3[] _gridPositions = new Vector3[512];
         private int _gridCount;
+        // Compact contiguous cache of living non-ally (defender) units + positions built in the same RebuildSpatialHash pass
+        private BattleSoldier[] _aliveEnemies = new BattleSoldier[128];
+        private Vector3[] _aliveEnemyPositions = new Vector3[128];
+        private int _aliveEnemyCount;
+        public int AliveEnemyCount => _aliveEnemyCount;
+        public BattleSoldier GetAliveEnemy(int index) => _aliveEnemies[index];
+        public Vector3 GetAliveEnemyPosition(int index) => _aliveEnemyPositions[index];
+        // Compact deployment groups remain spatially coherent through the first charge.
+        private const int GroupSize = 16;
+        private Vector4[] _groupBounds = new Vector4[64];
 
         private List<BattleSoldier> _soldiersRef;
         private Transform _heroRef;
+        private HeroCombatController _heroCombat;
         private Vector3 _cameraRight;
         private Vector3 _cameraBack;
         public float CombatPressure { get; private set; }
         private Camera _cam;
 
-        private float _batDist = 19f;
-        private int _skinBudget = 84;
-        private float _shadowDist = 16f;
+        private float _batDist = 28f;
+        private int _skinBudget = 96;
+        private float _shadowDist = 18f;
+        private bool _usingModularBat;
+
+        // Zero-GC N:ORCA (AxisPair.XZ) + GPU FlowField navigation pipeline
+        private ORCASimulation _orca;
+        private BattleFlowField _flowField;
+        private bool _obstaclesDirty = true;
+        private int _lastWallCount = -1;
+        private int _lastBuildingCount = -1;
+        private int _lastObstacleCount = -1;
+        private bool _orcaReady;
+        private int _orcaStepCount;
+        private AgentId _heroAgent;
+        private bool _heroAgentValid;
+        private Vector3 _lastHeroPos;
+        private readonly Dictionary<int, AgentId> _rammerAgents = new(4);
+        private readonly List<ObstacleId> _staticObstacleIds = new(128);
+        private readonly float3[] _quadScratch = new float3[4];
+        private readonly float3[] _octScratch = new float3[8];
+        private readonly Dictionary<int, AgentId> _soldierAgents = new(1024);
+        private readonly List<int> _staleAgentKeys = new(64);
+        private NativeArray<float3> _orcaPositions;
+        private NativeArray<float3> _orcaVelocities;
+        private NativeArray<float3> _orcaPrefVelocities;
+        private NativeArray<AgentSettings> _orcaSettings;
+        private bool _orcaViewsValid;
+        private readonly Stopwatch _navTimer = new();
+        private Vector3 _flowTargetPos;
+        private float _flowTargetHalfX;
+        private float _flowTargetHalfZ;
+        private bool _hasFlowTarget;
+
+        public bool IsOrcaReady => _orcaReady;
+        internal bool HasSpatialGrid => _gridCount > 0 && isActiveAndEnabled;
+        public AxisPair OrcaPlane => _orca != null ? _orca.plane : AxisPair.XY;
+        public BattleFlowField FlowField => _flowField;
+        public int ActiveOrcaAgentCount => _orca != null ? _orca.agentCount : 0;
+        public int ActiveOrcaObstacleCount => _orca != null ? _orca.obstacleCount : 0;
+        public float LastSpatialHashMs { get; private set; }
+        public float LastOrcaMs { get; private set; }
+        public float LastFlowFieldMs { get; private set; }
+        public float LastTotalNavAvoidMs => LastSpatialHashMs + LastOrcaMs + LastFlowFieldMs;
 
         public int SkinnedCount { get; private set; }
         public int BatCount { get; private set; }
@@ -116,14 +184,8 @@ namespace RiverMarch.Battle
             _cam = cam;
             _soldiersRef = soldiers;
             _heroRef = hero;
-            var arsenal = Resources.Load<Arsenal>("RiverMarch/Arsenal");
-            if (batMeshes != null && batMeshes.Length >= 4)
-            {
-                _batMeshes = new Mesh[ArchetypeCount];
-                Array.Copy(batMeshes,_batMeshes,4);
-                if (arsenal && arsenal.far != null)
-                    Array.Copy(arsenal.far,0,_batMeshes,4,Math.Min(arsenal.far.Length,ArchetypeCount-4));
-            }
+            _heroCombat = hero ? hero.GetComponent<HeroCombatController>() : null;
+            _usingModularBat = false;
 
             for (int i = 0; i < ArchetypeCount; i++)
             {
@@ -131,11 +193,384 @@ namespace RiverMarch.Battle
             }
 
             BuildBlobShadowResources();
-            LoadBatResources(batMaterialAsset, batBytes, batMetaJson);
-            if (_batMaterial && arsenal)
+
+            // Prefer the 1:1 ModularHero BAT bundle so distant soldiers match close-up ModularHero models seamlessly.
+            ModularHeroBatCatalog modBat = ModularHeroBatCatalog.Load();
+            if (modBat != null && modBat.IsValid)
             {
-                _batMaterial.SetTexture("_KitKingdom", arsenal.kingdom);
-                _batMaterial.SetTexture("_KitKnights", arsenal.knights);
+                _batMeshes = new Mesh[ArchetypeCount];
+                int copyCount = Math.Min(modBat.stockMeshes.Length, ArchetypeCount);
+                Array.Copy(modBat.stockMeshes, 0, _batMeshes, 0, copyCount);
+                LoadBatResources(modBat.batMaterial, modBat.batBytes, modBat.batMetaJson);
+                if (_batReady && _batMaterial != null)
+                {
+                    if (modBat.allyPalette != null) _batMaterial.SetTexture("_AllyOutfit", modBat.allyPalette);
+                    if (modBat.enemyPalette != null) _batMaterial.SetTexture("_EnemyOutfit", modBat.enemyPalette);
+                    if (modBat.kitKingdom != null) _batMaterial.SetTexture("_KitKingdom", modBat.kitKingdom);
+                    if (modBat.kitKnights != null) _batMaterial.SetTexture("_KitKnights", modBat.kitKnights);
+                    _usingModularBat = true;
+                }
+            }
+
+            if (!_usingModularBat)
+            {
+                var arsenal = ResourceCache.Load<Arsenal>("RiverMarch/Arsenal");
+                if (batMeshes != null && batMeshes.Length >= 4)
+                {
+                    _batMeshes = new Mesh[ArchetypeCount];
+                    Array.Copy(batMeshes, _batMeshes, 4);
+                    if (arsenal && arsenal.far != null)
+                        Array.Copy(arsenal.far, 0, _batMeshes, 4, Math.Min(arsenal.far.Length, ArchetypeCount - 4));
+                }
+                LoadBatResources(batMaterialAsset, batBytes, batMetaJson);
+                if (_batMaterial && arsenal)
+                {
+                    _batMaterial.SetTexture("_KitKingdom", arsenal.kingdom);
+                    _batMaterial.SetTexture("_KitKnights", arsenal.knights);
+                }
+            }
+            EnsureOrcaAndFlowField();
+        }
+
+        public void EnsureOrcaAndFlowField()
+        {
+            if (_orca == null || _orca.isDisposed)
+            {
+                _orca = new ORCASimulation(AxisPair.XZ, 1024);
+                _orcaReady = true;
+                _orcaStepCount = 0;
+                _obstaclesDirty = true;
+                _orcaViewsValid = false;
+                _soldierAgents.Clear();
+                _rammerAgents.Clear();
+                _staticObstacleIds.Clear();
+                _heroAgentValid = false;
+            }
+            if (_flowField == null)
+            {
+                _flowField = new BattleFlowField();
+                _flowField.MarkDirty();
+            }
+        }
+
+        public void MarkNavObstaclesDirty()
+        {
+            _obstaclesDirty = true;
+            _flowField?.MarkDirty();
+        }
+
+        public void SetFlowFieldTarget(Vector3 worldPos, float boxHalfX = 0f, float boxHalfZ = 0f)
+        {
+            bool changed = !_hasFlowTarget
+                || (worldPos - _flowTargetPos).sqrMagnitude > 4f
+                || Mathf.Abs(boxHalfX - _flowTargetHalfX) > 0.5f
+                || Mathf.Abs(boxHalfZ - _flowTargetHalfZ) > 0.5f;
+            _hasFlowTarget = true;
+            _flowTargetPos = worldPos;
+            _flowTargetHalfX = boxHalfX;
+            _flowTargetHalfZ = boxHalfZ;
+            if (changed) _flowField?.MarkDirty();
+        }
+
+        public void ClearFlowFieldTarget()
+        {
+            _hasFlowTarget = false;
+        }
+
+        public bool TrySampleFlowDirection(Vector3 worldPos, out Vector3 dirXZ)
+        {
+            if (_flowField != null && _flowField.HasValidField)
+                return _flowField.TrySampleDirection(worldPos, out dirXZ);
+            dirXZ = Vector3.zero;
+            return false;
+        }
+
+        /// <summary>
+        /// Registers or updates a siege rammer hull as a navigationEnabled=false oversized Agent
+        /// so surrounding allied infantry smoothly part around it (never Dynamic Obstacle!).
+        /// </summary>
+        public void UpsertRammerAgent(int ownerUid, Vector3 worldPos, Vector3 velocityXZ, float radius, bool active)
+        {
+            if (!_orcaReady || _orca == null || _orca.isDisposed) return;
+            EnsureOrcaCanWrite();
+            if (!active)
+            {
+                if (_rammerAgents.TryGetValue(ownerUid, out AgentId oldId))
+                {
+                    if (_orca.Exists(oldId)) _orca.RemoveAgent(oldId);
+                    _rammerAgents.Remove(ownerUid);
+                    RefreshOrcaViews();
+                }
+                return;
+            }
+            if (!_rammerAgents.TryGetValue(ownerUid, out AgentId aid) || !_orca.Exists(aid))
+            {
+                var st = new AgentSettings
+                {
+                    radius = radius,
+                    radiusObst = radius,
+                    height = 2.8f,
+                    maxSpeed = 6.0f,
+                    maxNeighbors = 0,
+                    neighborDist = 0f,
+                    timeHorizon = 0.8f,
+                    timeHorizonObst = 0.8f,
+                    layerOccupation = LayerRammerHull,
+                    layerIgnore = LayerWallTop | LayerRammerCrew,
+                    navigationEnabled = false,
+                    collisionEnabled = true
+                };
+                aid = _orca.AddAgent(new float3(worldPos.x, 0f, worldPos.z), st);
+                _rammerAgents[ownerUid] = aid;
+                RefreshOrcaViews();
+            }
+            int idx = aid.index;
+            _orcaPositions[idx] = new float3(worldPos.x, 0f, worldPos.z);
+            _orcaVelocities[idx] = new float3(velocityXZ.x, 0f, velocityXZ.z);
+        }
+
+        public void RegisterSoldierOrcaAgent(BattleSoldier s)
+        {
+            if (s == null || !_orcaReady || _orca == null || _orca.isDisposed) return;
+            int key = s.GetEntityId().GetHashCode();
+            if (_soldierAgents.TryGetValue(key, out AgentId existing) && _orca.Exists(existing)) return;
+            EnsureOrcaCanWrite();
+            Vector3 p = s.transform.position;
+            AgentSettings st = BuildAgentSettings(s, inChoke: false, openFieldCharge: false);
+            AgentId id = _orca.AddAgent(new float3(p.x, p.y, p.z), st);
+            _soldierAgents[key] = id;
+            RefreshOrcaViews();
+        }
+
+        public void UnregisterSoldierOrcaAgent(BattleSoldier s)
+        {
+            if (s == null || !_orcaReady || _orca == null || _orca.isDisposed) return;
+            int key = s.GetEntityId().GetHashCode();
+            if (!_soldierAgents.TryGetValue(key, out AgentId id)) return;
+            EnsureOrcaCanWrite();
+            if (_orca.Exists(id)) _orca.RemoveAgent(id);
+            _soldierAgents.Remove(key);
+            RefreshOrcaViews();
+        }
+
+        public void SetAgentPrefVelocity(BattleSoldier s, Vector3 prefVelXZ, float maxSpeed, bool inChoke, bool openFieldCharge)
+        {
+            if (s == null || !_orcaReady || !_orcaViewsValid || _orca == null || _orca.isDisposed) return;
+            int key = s.GetEntityId().GetHashCode();
+            if (!_soldierAgents.TryGetValue(key, out AgentId id) || (uint)id.index >= (uint)_orcaPrefVelocities.Length) return;
+            int idx = id.index;
+            Vector3 p = s.transform.position;
+            _orcaPositions[idx] = new float3(p.x, s.IsOnWall ? p.y : 0f, p.z);
+            _orcaPrefVelocities[idx] = new float3(prefVelXZ.x, 0f, prefVelXZ.z);
+            AgentSettings st = _orcaSettings[idx];
+            float targetR = inChoke ? 0.42f : (s.IsBoss ? 0.72f : (s.IsMounted ? 0.70f : 0.56f));
+            st.radius = targetR;
+            st.radiusObst = inChoke ? 0.40f : Mathf.Min(targetR, 0.54f);
+            st.maxSpeed = Mathf.Max(maxSpeed, 0.5f);
+            ApplySoldierLayers(s, openFieldCharge, ref st);
+            _orcaSettings[idx] = st;
+        }
+
+        public bool TryGetSolvedVelocity(BattleSoldier s, out Vector3 velXZ)
+        {
+            velXZ = Vector3.zero;
+            if (s == null || !_orcaReady || !_orcaViewsValid || _orcaStepCount == 0 || _orca == null || _orca.isDisposed)
+                return false;
+            int key = s.GetEntityId().GetHashCode();
+            if (!_soldierAgents.TryGetValue(key, out AgentId id) || (uint)id.index >= (uint)_orcaVelocities.Length)
+                return false;
+            float3 v = _orcaVelocities[id.index];
+            velXZ = new Vector3(v.x, 0f, v.z);
+            return true;
+        }
+
+        public void SyncAgentPosition(BattleSoldier s, Vector3 pos)
+        {
+            if (s == null || !_orcaReady || !_orcaViewsValid || _orca == null || _orca.isDisposed) return;
+            int key = s.GetEntityId().GetHashCode();
+            if (!_soldierAgents.TryGetValue(key, out AgentId id) || (uint)id.index >= (uint)_orcaPositions.Length) return;
+            _orcaPositions[id.index] = new float3(pos.x, s.IsOnWall ? pos.y : 0f, pos.z);
+        }
+
+        /// <summary>
+        /// Runs one synchronous ORCA step immediately (used by EditMode/PlayMode unit tests & benchmarks).
+        /// </summary>
+        public void StepOrcaSync(float dt)
+        {
+            if (!_orcaReady || _orca == null || _orca.isDisposed) return;
+            EnsureOrcaCanWrite();
+            RebuildStaticObstaclesIfDirty();
+            _orca.Run(Mathf.Max(0.001f, dt));
+            _orcaStepCount++;
+            RefreshOrcaViews();
+        }
+
+        private void EnsureOrcaCanWrite()
+        {
+            if (_orca != null && _orca.isRunning)
+                _orca.Complete();
+        }
+
+        private void RefreshOrcaViews()
+        {
+            if (_orca == null || _orca.isDisposed) { _orcaViewsValid = false; return; }
+            _orcaPositions = _orca.positions;
+            _orcaVelocities = _orca.velocities;
+            _orcaPrefVelocities = _orca.prefVelocities;
+            _orcaSettings = _orca.settings;
+            _orcaViewsValid = _orcaPositions.IsCreated && _orcaVelocities.IsCreated;
+        }
+
+        private static AgentSettings BuildAgentSettings(BattleSoldier s, bool inChoke, bool openFieldCharge)
+        {
+            float baseR = inChoke ? 0.42f : (s.IsBoss ? 0.72f : (s.IsMounted ? 0.70f : 0.56f));
+            var st = new AgentSettings
+            {
+                radius = baseR,
+                radiusObst = inChoke ? 0.40f : Mathf.Min(baseR, 0.54f),
+                height = s.IsMounted ? 2.4f : 1.8f,
+                maxSpeed = s.IsMounted ? 11.5f : (s.IsBoss ? 5.8f : 5.2f),
+                maxNeighbors = 10,
+                neighborDist = 4.2f,
+                timeHorizon = 1.05f,
+                timeHorizonObst = 0.65f,
+                navigationEnabled = true,
+                collisionEnabled = true
+            };
+            ApplySoldierLayers(s, openFieldCharge, ref st);
+            return st;
+        }
+
+        private static void ApplySoldierLayers(BattleSoldier s, bool openFieldCharge, ref AgentSettings st)
+        {
+            if (s.IsOnWall)
+            {
+                st.layerOccupation = LayerWallTop;
+                st.layerIgnore = LayerGroundAlly | LayerGroundEnemy | LayerRammerHull | LayerRammerCrew | LayerFriendlyCavalry | LayerHero;
+                return;
+            }
+            if (s.AssignedSiegeRole == SiegeRole.RammerInnerOperator)
+            {
+                st.layerOccupation = LayerRammerCrew;
+                st.layerIgnore = LayerGroundAlly | LayerWallTop | LayerRammerHull | LayerHero | LayerFriendlyCavalry;
+                return;
+            }
+            if (s.IsMounted && openFieldCharge)
+            {
+                st.layerOccupation = LayerFriendlyCavalry;
+                // Dynasty-Warriors style pass-through cavalry charge: ignore enemy infantry layer!
+                st.layerIgnore = (s.IsAlly ? LayerGroundEnemy : LayerGroundAlly) | LayerWallTop;
+                return;
+            }
+            if (s.IsAlly && s.Role == SoldierRole.Archer && s.AssignedSiegeRole == SiegeRole.ArcherSupport)
+            {
+                // Allied archer screen: stays spaced among archers & blocks enemies,
+                // while letting advancing friendly infantry slip smoothly through!
+                st.layerOccupation = LayerArcherAlly;
+                st.layerIgnore = LayerWallTop | LayerGroundAlly | LayerRammerCrew | LayerFriendlyCavalry;
+                return;
+            }
+            st.layerOccupation = s.IsAlly ? LayerGroundAlly : LayerGroundEnemy;
+            st.layerIgnore = s.IsAlly ? (LayerWallTop | LayerArcherAlly) : LayerWallTop;
+        }
+
+        private void RebuildStaticObstaclesIfDirty()
+        {
+            if (_orca == null || _orca.isDisposed) return;
+            int wCount = BattleTerrainHeight.WallBoxes.Count;
+            int bCount = BattleTerrainHeight.BuildingBoxes.Count;
+            int oCount = BattleTerrainHeight.Obstacles.Count;
+            if (!_obstaclesDirty && wCount == _lastWallCount && bCount == _lastBuildingCount && oCount == _lastObstacleCount)
+                return;
+
+            _obstaclesDirty = false;
+            _lastWallCount = wCount;
+            _lastBuildingCount = bCount;
+            _lastObstacleCount = oCount;
+            _flowField?.MarkDirty();
+
+            EnsureOrcaCanWrite();
+            for (int i = 0; i < _staticObstacleIds.Count; i++)
+            {
+                if (_orca.Exists(_staticObstacleIds[i]))
+                    _orca.RemoveObstacle(_staticObstacleIds[i]);
+            }
+            _staticObstacleIds.Clear();
+
+            // Ground obstacles sit on Y in [-0.5, 3.0] — completely below WallTop (4.5~6.0m)!
+            ObstacleSettings solidGround = new()
+            {
+                layerOccupation = MaskAllGround | LayerRammerCrew,
+                collisionEnabled = true,
+                thickness = 0f,
+                baseline = -0.5f,
+                height = 3.5f,
+                edge = false
+            };
+            ObstacleSettings closedGateAttackerOnly = new()
+            {
+                layerOccupation = LayerGroundAlly | LayerFriendlyCavalry | LayerRammerCrew | LayerArcherAlly,
+                collisionEnabled = true,
+                thickness = 0f,
+                baseline = -0.5f,
+                height = 3.5f,
+                edge = false
+            };
+
+            // 1. WallBoxes (2D OBB, exact CCW winding on XZ plane: (-x,-z) -> (+x,-z) -> (+x,+z) -> (-x,+z))
+            var walls = BattleTerrainHeight.WallBoxes;
+            for (int i = 0; i < walls.Count; i++)
+            {
+                WallBox wb = walls[i];
+                FillObbCcwXZ(in wb, _quadScratch);
+                _staticObstacleIds.Add(_orca.AddObstacle(_quadScratch, wb.BlocksOnlyAttacker ? closedGateAttackerOnly : solidGround, isDynamic: false));
+            }
+
+            // 2. BuildingBoxes (2D AABB from Renderer.bounds + 0.30m)
+            var buildings = BattleTerrainHeight.BuildingBoxes;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                WallBox bb = buildings[i];
+                FillObbCcwXZ(in bb, _quadScratch);
+                _staticObstacleIds.Add(_orca.AddObstacle(_quadScratch, solidGround, isDynamic: false));
+            }
+
+            // 3. Large circular Obstacles (barricades, towers, tents) as 8-vertex CCW octagons
+            var obs = BattleTerrainHeight.Obstacles;
+            for (int i = 0; i < obs.Count; i++)
+            {
+                FieldObstacle o = obs[i];
+                if (o.Radius < 0.65f) continue;
+                FillOctagonCcwXZ(o.X, o.Z, o.Radius, _octScratch);
+                _staticObstacleIds.Add(_orca.AddObstacle(_octScratch, solidGround, isDynamic: false));
+            }
+        }
+
+        public static void FillObbCcwXZ(in WallBox wb, float3[] dst)
+        {
+            // Counter-clockwise seen from above (+Y): (-hx,-hz), (+hx,-hz), (+hx,+hz), (-hx,+hz)
+            float hx = wb.HalfX;
+            float hz = wb.HalfZ;
+            dst[0] = LocalToWorldObb(in wb, -hx, -hz);
+            dst[1] = LocalToWorldObb(in wb,  hx, -hz);
+            dst[2] = LocalToWorldObb(in wb,  hx,  hz);
+            dst[3] = LocalToWorldObb(in wb, -hx,  hz);
+        }
+
+        private static float3 LocalToWorldObb(in WallBox wb, float lx, float lz)
+        {
+            float wx = wb.Cx + lx * wb.CosY + lz * wb.SinY;
+            float wz = wb.Cz - lx * wb.SinY + lz * wb.CosY;
+            return new float3(wx, 0f, wz);
+        }
+
+        private static void FillOctagonCcwXZ(float cx, float cz, float radius, float3[] dst)
+        {
+            const float step = Mathf.PI * 2f / 8f;
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * step;
+                dst[i] = new float3(cx + Mathf.Cos(a) * radius, 0f, cz + Mathf.Sin(a) * radius);
             }
         }
 
@@ -144,24 +579,24 @@ namespace RiverMarch.Battle
             switch (tier)
             {
                 case MobileQualityTier.Low:
-                    _skinBudget = 32;
-                    _batDist = 9f;
-                    _shadowDist = 8f;
+                    _skinBudget = 40;
+                    _batDist = 16f;
+                    _shadowDist = 10f;
                     break;
                 case MobileQualityTier.Medium:
-                    _skinBudget = 56;
-                    _batDist = 14f;
-                    _shadowDist = 12f;
+                    _skinBudget = 64;
+                    _batDist = 22f;
+                    _shadowDist = 14f;
                     break;
                 case MobileQualityTier.High:
-                    _skinBudget = 84;
-                    _batDist = 19f;
-                    _shadowDist = 16f;
+                    _skinBudget = 96;
+                    _batDist = 28f;
+                    _shadowDist = 18f;
                     break;
                 default:
-                    _skinBudget = 120;
-                    _batDist = 24f;
-                    _shadowDist = 20f;
+                    _skinBudget = 128;
+                    _batDist = 34f;
+                    _shadowDist = 22f;
                     break;
             }
         }
@@ -274,6 +709,12 @@ namespace RiverMarch.Battle
 
         private void OnDestroy()
         {
+            _orca?.Dispose();
+            _orca = null;
+            _orcaReady = false;
+            _orcaViewsValid = false;
+            _flowField?.Dispose();
+            _flowField = null;
             DestroySafe(_batTex);
             DestroySafe(_batMaterial);
             DestroySafe(_quadMesh);
@@ -290,9 +731,97 @@ namespace RiverMarch.Battle
 
         private void Update()
         {
+            float dt = Time.deltaTime;
+            _navTimer.Restart();
+            if (_orcaReady && _orca != null && !_orca.isDisposed)
+            {
+                // Complete previous frame's background Burst job (zero wasted wait while rendering happened!)
+                if (_orca.isRunning)
+                {
+                    _orca.Complete();
+                    _orcaStepCount++;
+                }
+                RebuildStaticObstaclesIfDirty();
+                SyncAllOrcaAgents(dt);
+                RefreshOrcaViews();
+            }
+            _navTimer.Stop();
+            LastOrcaMs = (float)_navTimer.Elapsed.TotalMilliseconds;
+
+            _navTimer.Restart();
+            if (_flowField != null && _hasFlowTarget)
+            {
+                _flowField.BakeIfDirty(_flowTargetPos, _flowTargetHalfX, _flowTargetHalfZ, isAttacker: true);
+            }
+            _navTimer.Stop();
+            LastFlowFieldMs = (float)_navTimer.Elapsed.TotalMilliseconds;
+
+            _navTimer.Restart();
             if (_soldiersRef != null)
             {
                 RebuildSpatialHash(_soldiersRef);
+            }
+            _navTimer.Stop();
+            LastSpatialHashMs = (float)_navTimer.Elapsed.TotalMilliseconds;
+        }
+
+        private void SyncAllOrcaAgents(float dt)
+        {
+            if (_heroRef != null)
+            {
+                Vector3 hp = _heroRef.position;
+                Vector3 hv = dt > 0.0001f ? (hp - _lastHeroPos) / dt : Vector3.zero;
+                _lastHeroPos = hp;
+                if (!_heroAgentValid || !_orca.Exists(_heroAgent))
+                {
+                    var hst = new AgentSettings
+                    {
+                        radius = 0.75f,
+                        radiusObst = 0.65f,
+                        height = 1.9f,
+                        maxSpeed = 12f,
+                        maxNeighbors = 0,
+                        neighborDist = 0f,
+                        timeHorizon = 0.6f,
+                        timeHorizonObst = 0.6f,
+                        layerOccupation = LayerHero,
+                        layerIgnore = LayerWallTop | LayerRammerCrew,
+                        navigationEnabled = false,
+                        collisionEnabled = true
+                    };
+                    _heroAgent = _orca.AddAgent(new float3(hp.x, hp.y, hp.z), hst);
+                    _heroAgentValid = true;
+                }
+                RefreshOrcaViews();
+                int hi = _heroAgent.index;
+                _orcaPositions[hi] = new float3(hp.x, hp.y, hp.z);
+                _orcaVelocities[hi] = new float3(hv.x, 0f, hv.z);
+            }
+
+            if (_soldiersRef == null) return;
+            _staleAgentKeys.Clear();
+            // Ensure every living soldier owns an active ORCA agent slot (and dead ones are pruned!)
+            for (int i = 0; i < _soldiersRef.Count; i++)
+            {
+                BattleSoldier s = _soldiersRef[i];
+                if (s == null) continue;
+                int key = s.GetEntityId().GetHashCode();
+                if (!s.IsAlive)
+                {
+                    if (_soldierAgents.TryGetValue(key, out AgentId deadId))
+                    {
+                        if (_orca.Exists(deadId)) _orca.RemoveAgent(deadId);
+                        _soldierAgents.Remove(key);
+                    }
+                    continue;
+                }
+                if (!_soldierAgents.TryGetValue(key, out AgentId aid) || !_orca.Exists(aid))
+                {
+                    Vector3 p = s.transform.position;
+                    AgentSettings st = BuildAgentSettings(s, inChoke: false, openFieldCharge: false);
+                    aid = _orca.AddAgent(new float3(p.x, s.IsOnWall ? p.y : 0f, p.z), st);
+                    _soldierAgents[key] = aid;
+                }
             }
         }
 
@@ -300,6 +829,16 @@ namespace RiverMarch.Battle
         {
             PrepareBatches();
             RenderAll(null);
+
+            // Kick off N:ORCA Burst Jobs AFTER all BattleSoldier.Update() wrote preferred velocities!
+            // Jobs execute asynchronously on worker threads until next frame's Update() Complete().
+            if (_orcaReady && _orca != null && !_orca.isDisposed && _orca.agentCount > 0)
+            {
+                _navTimer.Restart();
+                _orca.Schedule(Mathf.Max(0.001f, Time.deltaTime));
+                _navTimer.Stop();
+                LastOrcaMs += (float)_navTimer.Elapsed.TotalMilliseconds;
+            }
         }
 
         public void RebuildSpatialHash(List<BattleSoldier> soldiers)
@@ -314,7 +853,10 @@ namespace RiverMarch.Battle
                 _gridPositions = new Vector3[cap];
             }
 
+            if (n > _groupBounds.Length * GroupSize)
+                _groupBounds = new Vector4[(n + GroupSize - 1) / GroupSize];
             int idx = 0;
+            _aliveEnemyCount = 0;
             Vector3 heroPos = _heroRef != null ? _heroRef.position : Vector3.zero;
             _cameraBack = _cam != null ? _cam.transform.position - heroPos : Vector3.back;
             _cameraBack.y = 0f;
@@ -327,12 +869,32 @@ namespace RiverMarch.Battle
                 if (s == null || !s.IsAlive) continue;
                 Vector3 p = s.transform.position;
                 if (!s.IsAlly)
+                {
                     pressure += Mathf.Clamp01((49f - (p - heroPos).sqrMagnitude) / 40f);
+                    if (_aliveEnemyCount >= _aliveEnemies.Length)
+                    {
+                        int newCap = _aliveEnemies.Length * 2;
+                        Array.Resize(ref _aliveEnemies, newCap);
+                        Array.Resize(ref _aliveEnemyPositions, newCap);
+                    }
+                    _aliveEnemies[_aliveEnemyCount] = s;
+                    _aliveEnemyPositions[_aliveEnemyCount] = p;
+                    _aliveEnemyCount++;
+                }
                 int key = CellKey(Mathf.FloorToInt(p.x * InvCellSize), Mathf.FloorToInt(p.z * InvCellSize));
                 _cellHeads.TryGetValue(key, out int prevHeadPlusOne);
                 _cellNext[idx] = prevHeadPlusOne - 1;
                 _gridSoldiers[idx] = s;
                 _gridPositions[idx] = p;
+                ref Vector4 bounds = ref _groupBounds[idx / GroupSize];
+                if (idx % GroupSize == 0) bounds = new Vector4(p.x, p.z, p.x, p.z);
+                else
+                {
+                    bounds.x = Mathf.Min(bounds.x, p.x);
+                    bounds.y = Mathf.Min(bounds.y, p.z);
+                    bounds.z = Mathf.Max(bounds.z, p.x);
+                    bounds.w = Mathf.Max(bounds.w, p.z);
+                }
                 _cellHeads[key] = idx + 1;
                 idx++;
             }
@@ -341,8 +903,8 @@ namespace RiverMarch.Battle
         }
 
         // All units perceive the same start-of-frame positions, independent of their Update order.
-        // Uses expanding hollow-ring spatial grid shells up to ~22m with exact early-out,
-        // falling back to a linear scan only when no enemy is nearby and `range` spans further.
+        // Uses expanding spatial rings for close targets,
+        // then checks bounded groups for longer sight lines.
         public BattleSoldier FindOpponent(Vector3 origin, bool isAlly, float range)
         {
             if (_gridCount == 0 || range <= 0f) return null;
@@ -350,7 +912,7 @@ namespace RiverMarch.Battle
             BattleSoldier best = null;
             float nearest = range * range;
             int maxRing = Mathf.CeilToInt(range * InvCellSize);
-            int capRing = Mathf.Min(maxRing, 10);
+            int capRing = Mathf.Min(maxRing, 4);
             int cx = Mathf.FloorToInt(origin.x * InvCellSize);
             int cz = Mathf.FloorToInt(origin.z * InvCellSize);
 
@@ -377,18 +939,27 @@ namespace RiverMarch.Battle
                 }
             }
 
-            if (best != null || maxRing <= capRing) return best;
+            float covered = capRing * CellSize;
+            if (maxRing <= capRing || nearest <= covered * covered) return best;
 
-            // Long-range fallback when no opponent sits within ~22m (e.g. initial cross-field charge)
-            for (int i = 0; i < _gridCount; i++)
+            // Skip whole groups whose nearest possible point lies outside the search radius.
+            for (int first = 0; first < _gridCount; first += GroupSize)
             {
-                BattleSoldier unit = _gridSoldiers[i];
-                if (unit.IsAlly == isAlly || !unit.IsAlive) continue;
-                Vector3 d = _gridPositions[i] - origin;
-                float distance = d.x * d.x + d.z * d.z;
-                if (distance >= nearest) continue;
-                nearest = distance;
-                best = unit;
+                var b = _groupBounds[first / GroupSize];
+                float dx = origin.x - Mathf.Clamp(origin.x, b.x, b.z);
+                float dz = origin.z - Mathf.Clamp(origin.z, b.y, b.w);
+                if (dx * dx + dz * dz >= nearest) continue;
+                int stop = Mathf.Min(first + GroupSize, _gridCount);
+                for (int i = first; i < stop; i++)
+                {
+                    BattleSoldier unit = _gridSoldiers[i];
+                    if (unit.IsAlly == isAlly || !unit.IsAlive) continue;
+                    Vector3 d = _gridPositions[i] - origin;
+                    float distance = d.x * d.x + d.z * d.z;
+                    if (distance >= nearest) continue;
+                    nearest = distance;
+                    best = unit;
+                }
             }
             return best;
         }
@@ -444,6 +1015,8 @@ namespace RiverMarch.Battle
                 }
             }
 
+            const int MaxSeparationNeighbors = 10;
+            int processedNeighbors = 0;
             for (int dz = -1; dz <= 1; dz++)
             {
                 for (int dx = -1; dx <= 1; dx++)
@@ -461,11 +1034,13 @@ namespace RiverMarch.Battle
                         if (sqr < 0.0001f)
                         {
                             push += self.transform.right * minSep;
+                            if (++processedNeighbors >= MaxSeparationNeighbors) return push;
                         }
                         else if (sqr < minSepSq)
                         {
                             float d = Mathf.Sqrt(sqr);
                             push += (diff / d) * (minSep - d);
+                            if (++processedNeighbors >= MaxSeparationNeighbors) return push;
                         }
                     }
                 }
@@ -478,6 +1053,14 @@ namespace RiverMarch.Battle
         /// For cavalry charge (`radius <= 2.2f`), checks only the 3x3 neighborhood instead of scanning the full army.
         /// </summary>
         public void CollectNearbyEnemies(Vector3 origin, bool selfIsAlly, float radius, List<BattleSoldier> results)
+        {
+            CollectNearbySide(origin, !selfIsAlly, radius, results);
+        }
+
+        /// <summary>
+        /// Zero-GC spatial hash query returning living soldiers on the requested faction side within `radius` on XZ.
+        /// </summary>
+        public void CollectNearbySide(Vector3 origin, bool wantAlly, float radius, List<BattleSoldier> results)
         {
             results.Clear();
             if (_gridCount == 0) return;
@@ -496,7 +1079,7 @@ namespace RiverMarch.Battle
                         BattleSoldier other = _gridSoldiers[cur];
                         Vector3 p = _gridPositions[cur];
                         cur = _cellNext[cur];
-                        if (other == null || !other.IsAlive || other.IsAlly == selfIsAlly) continue;
+                        if (other == null || !other.IsAlive || other.IsAlly != wantAlly) continue;
                         float ox = p.x - origin.x;
                         float oz = p.z - origin.z;
                         if (ox * ox + oz * oz <= radSq) results.Add(other);
@@ -583,7 +1166,12 @@ namespace RiverMarch.Battle
             if (_heroRef != null && _shadowCount < MaxShadowInstances)
             {
                 Vector3 hp = _heroRef.position;
-                _shadowMatrices[_shadowCount++] = Matrix4x4.TRS(new Vector3(hp.x, hp.y + 0.045f, hp.z), flatRot, new Vector3(1.55f, 1.55f, 1f));
+                bool riding = _heroCombat && _heroCombat.IsMounted;
+                Quaternion plane = riding
+                    ? Quaternion.FromToRotation(Vector3.up, BattleTerrainHeight.SampleNormal(hp.x, hp.z)) * _heroRef.rotation * flatRot
+                    : flatRot;
+                _shadowMatrices[_shadowCount++] = Matrix4x4.TRS(hp + Vector3.up * .05f, plane,
+                    riding ? new Vector3(1.74f, 3.76f, 1f) : new Vector3(1.55f, 1.55f, 1f));
             }
 
             if (_soldiersRef == null)
@@ -593,9 +1181,11 @@ namespace RiverMarch.Battle
             }
 
             int totalSoldiers = _soldiersRef.Count;
-            float effBatDist = totalSoldiers > 480 ? Mathf.Min(_batDist, 10f)
-                             : (totalSoldiers > 240 ? Mathf.Min(_batDist, 13.5f) : _batDist);
-            int maxSkinnedCap = Mathf.Min(_skinBudget, totalSoldiers > 350 ? 44 : 120);
+            float effBatDist = totalSoldiers > 480 ? Mathf.Min(_batDist, 20f)
+                             : (totalSoldiers > 240 ? Mathf.Min(_batDist, 24f) : _batDist);
+            int maxSkinnedCap = Mathf.Min(_skinBudget, totalSoldiers > 350 ? 56 : 128);
+            int shadowCasters = 0;
+            int casterBudget = Mathf.Min(28, _skinBudget / 3);
 
             for (int i = 0; i < totalSoldiers; i++)
             {
@@ -604,19 +1194,33 @@ namespace RiverMarch.Battle
 
                 Transform st = s.transform;
                 Vector3 p = st.position;
-                float dist = Vector3.Distance(camPos, p);
+                float cdx = camPos.x - p.x;
+                float cdy = camPos.y - p.y;
+                float cdz = camPos.z - p.z;
+                float distSq = cdx * cdx + cdy * cdy + cdz * cdz;
+                float dist = Mathf.Sqrt(distSq);
 
                 if (s.IsAlive && _shadowCount < MaxShadowInstances)
                 {
                     float sz = s.IsBoss ? 1.85f : (s.Role == SoldierRole.Archer ? 1.12f : 1.24f);
-                    _shadowMatrices[_shadowCount++] = Matrix4x4.TRS(new Vector3(p.x, p.y + 0.045f, p.z), flatRot, new Vector3(sz, sz, 1f));
+                    bool horse = s.IsMounted;
+                    Quaternion plane = horse ? st.rotation * flatRot : flatRot;
+                    if (horse && distSq < 24f * 24f)
+                        plane = Quaternion.FromToRotation(Vector3.up, s.MountGroundNormal(p)) * plane;
+                    _shadowMatrices[_shadowCount++] = Matrix4x4.TRS(p + Vector3.up * .055f, plane,
+                        horse ? new Vector3(1.65f, 3.58f, 1f) : new Vector3(sz, sz, 1f));
                 }
 
-                if (s.IsBoss || !_batReady)
+                // Named commanders/companions, ladder climbers, and knocked-down soldiers always stay on full Humanoid rig.
+                // Distant Humanoid soldiers swap seamlessly to GPU BAT (Synty LOD2 + DrawMeshInstanced)!
+                if (s.IsBoss || s.IsRepresentativeBoss || !_batReady || s.IsOnRamp || s.IsKnockedDown)
                 {
-                    s.SetUseBat(false);
+                    if (s.IsUsingBat) s.SetUseBat(false);
                     if (s.IsMounted) s.AlignMountedVisual();
-                    s.SetCastRealtimeShadow(dist <= _shadowDist + 10f);
+                    s.ApplyAnimatorLod(distSq, totalSoldiers);
+                    bool cast = dist <= _shadowDist && (s.IsRepresentativeBoss || shadowCasters < casterBudget);
+                    if (cast) shadowCasters++;
+                    s.SetCastRealtimeShadow(cast);
                     if (s.IsAlive) SkinnedCount++;
                     continue;
                 }
@@ -626,9 +1230,17 @@ namespace RiverMarch.Battle
                 // Reserve a quarter of the slots for close combat regardless of spawn order.
                 int budget = dist <= effBatDist * .65f ? maxSkinnedCap : maxSkinnedCap * 3 / 4;
                 bool wantBat = SkinnedCount >= budget || dist > switchDistance - (s.IsUsingBat ? 2f : 0f);
-                int archIdx = Mathf.Clamp((int)s.BatArchetype, 0, ArchetypeCount - 1);
-                int kit = 4 + Arsenal.Variant(s.SourceTroopKind);
-                if (kit < ArchetypeCount && _batMeshes[kit]) archIdx = kit;
+                int archIdx;
+                if (_usingModularBat)
+                {
+                    archIdx = ResolveModularBatIndex(s);
+                }
+                else
+                {
+                    archIdx = Mathf.Clamp((int)s.BatArchetype, 0, ArchetypeCount - 1);
+                    int kit = 4 + Arsenal.Variant(s.SourceTroopKind);
+                    if (kit < ArchetypeCount && _batMeshes[kit]) archIdx = kit;
+                }
                 ArchetypeBatch batch = _batches[archIdx];
                 if (wantBat && (_batMeshes[archIdx] == null || batch.Count >= MaxBatchInstances))
                 {
@@ -636,10 +1248,13 @@ namespace RiverMarch.Battle
                 }
 
                 s.SetUseBat(wantBat);
-                if (!wantBat)
+                if (!wantBat || !s.IsUsingBat)
                 {
                     if (mounted) s.AlignMountedVisual();
-                    s.SetCastRealtimeShadow(dist <= _shadowDist);
+                    s.ApplyAnimatorLod(distSq, totalSoldiers);
+                    bool allowShadow = dist <= _shadowDist && shadowCasters < casterBudget;
+                    if (allowShadow) shadowCasters++;
+                    s.SetCastRealtimeShadow(allowShadow);
                     if (s.IsAlive) SkinnedCount++;
                     continue;
                 }
@@ -697,9 +1312,42 @@ namespace RiverMarch.Battle
             }
         }
 
+        private static int ResolveModularBatIndex(BattleSoldier s)
+        {
+            if (s == null) return 0;
+            // Campaign / Lab troops carry their exact TroopKind -> 1:1 FieldUniforms.Stock silhouette.
+            if (s.SourceTroopKind != Campaign.TroopKind.Infantry)
+            {
+                return ModularHeroBatCatalog.IndexForTroopKind(s.SourceTroopKind);
+            }
+            // Standalone / fallback wave units without explicit TroopKind map by role + tier.
+            if (s.IsMounted) return s.Role == SoldierRole.Archer ? 8 : (s.IsElite ? 6 : 5);
+            return s.Role switch
+            {
+                SoldierRole.Archer => 7,
+                SoldierRole.Spearman => 2,
+                _ => s.IsElite ? 4 : 0
+            };
+        }
+
         private float SampleBatFrame(string stateName, float elapsed, float speed)
         {
-            if (string.IsNullOrEmpty(stateName) || !_clipMap.TryGetValue(stateName, out BatClipInfo info))
+            if (string.IsNullOrEmpty(stateName))
+            {
+                stateName = "idle";
+            }
+            else if (!_clipMap.ContainsKey(stateName))
+            {
+                stateName = stateName switch
+                {
+                    "bow_aim" or "bow_fire" => "bow_draw",
+                    "strafe_left" or "strafe_right" => "walk",
+                    "guard_hit" => "guard_up",
+                    "heavy" => "up",
+                    _ => "idle"
+                };
+            }
+            if (!_clipMap.TryGetValue(stateName, out BatClipInfo info))
             {
                 if (!_clipMap.TryGetValue("idle", out info)) return 0f;
             }

@@ -25,13 +25,13 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _FadeEnd: 52
-    - _FadeStart: 30
+    - _FadeEnd: 130
+    - _FadeStart: 55
     - _WindSpeed: 1.9
     - _WindStrength: 0.22
     m_Colors:
-    - _BaseColor: {r: 0.11, g: 0.13, b: 0.07, a: 1}
-    - _DryTipColor: {r: 0.48, g: 0.38, b: 0.18, a: 1}
-    - _TipColor: {r: 0.28, g: 0.31, b: 0.15, a: 1}
+    - _BaseColor: {r: 0.14, g: 0.21, b: 0.09, a: 1}
+    - _DryTipColor: {r: 0.48, g: 0.43, b: 0.24, a: 1}
+    - _TipColor: {r: 0.28, g: 0.36, b: 0.16, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

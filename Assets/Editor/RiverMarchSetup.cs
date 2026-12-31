@@ -534,11 +534,11 @@ namespace RiverMarch.Editor
             Shader waterSh = Shader.Find("RiverMarch/URP_ShallowWater") ?? FindUrpLit();
             b.Water = CreateOrLoadMat("Assets/Art/Materials/Env_ShallowWater.mat", waterSh);
             b.Water.SetTexture("_NormalMap", waterNorm);
-            b.Water.SetColor("_ShallowColor", new Color(0.24f, 0.34f, 0.27f, 0.46f));
-            b.Water.SetColor("_DeepColor", new Color(0.08f, 0.17f, 0.17f, 0.86f));
+            b.Water.SetColor("_ShallowColor", new Color(.38f, .64f, .56f, .52f));
+            b.Water.SetColor("_DeepColor", new Color(.13f, .39f, .43f, .84f));
             b.Water.SetFloat("_WaveSpeed", 0.055f);
             b.Water.SetFloat("_WaveScale", 0.40f);
-            b.Water.SetFloat("_BumpStrength", 0.42f);
+            b.Water.SetFloat("_BumpStrength", .55f);
             EditorUtility.SetDirty(b.Water);
 
             // GPU-Instanced Swaying Wild Steppe Grass (grounded olive-moss & dry autumn straw!)
@@ -554,9 +554,9 @@ namespace RiverMarch.Editor
 
             b.RiverReedMat = CreateOrLoadMat("Assets/Art/Materials/Env_RiverReeds.mat", grassSh);
             b.RiverReedMat.enableInstancing = true;
-            b.RiverReedMat.SetColor("_BaseColor", new Color(0.26f, 0.48f, 0.24f, 1f));
-            b.RiverReedMat.SetColor("_TipColor", new Color(0.76f, 0.72f, 0.38f, 1f));
-            b.RiverReedMat.SetColor("_DryTipColor", new Color(0.94f, 0.86f, 0.52f, 1f));
+            b.RiverReedMat.SetColor("_BaseColor", new Color(.22f, .34f, .20f, 1f));
+            b.RiverReedMat.SetColor("_TipColor", new Color(.50f, .57f, .35f, 1f));
+            b.RiverReedMat.SetColor("_DryTipColor", new Color(.70f, .61f, .40f, 1f));
             b.RiverReedMat.SetFloat("_WindStrength", 0.32f);
             b.RiverReedMat.SetFloat("_WindSpeed", 1.55f);
             b.RiverReedMat.SetFloat("_FadeStart", 60f);
@@ -643,7 +643,6 @@ namespace RiverMarch.Editor
 
             // Safe 2K ACES-tonemapped Panoramic Skybox PNG (FP16-safe, zero 159K HDR sun overflow!)
             const string skyMatPath = "Assets/Art/Environment/ThreeKingdoms_Sky.mat";
-            if (File.Exists(skyMatPath)) AssetDatabase.DeleteAsset(skyMatPath);
             Texture2D skyTex = ConfigTex("Assets/Art/CC0/Sky/BattleSky_2k_Safe.png", false, true, 2048, hasAlpha: false, mipCoverage: false, clamp: false);
             if (skyTex != null)
             {
@@ -874,9 +873,16 @@ namespace RiverMarch.Editor
             UnityEngine.Object.DestroyImmediate(norm);
         }
 
-        private static Mesh SaveMeshAsset(Mesh mesh, string path)
+        internal static Mesh SaveMeshAsset(Mesh mesh, string path)
         {
-            if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing)
+            {
+                EditorUtility.CopySerialized(mesh, existing);
+                UnityEngine.Object.DestroyImmediate(mesh);
+                EditorUtility.SetDirty(existing);
+                return existing;
+            }
             AssetDatabase.CreateAsset(mesh, path);
             return mesh;
         }
@@ -2545,6 +2551,11 @@ namespace RiverMarch.Editor
                 foreach (var c in profile.components) if (c != null) validComps++;
             }
             Debug.Log($"[ColdBootVerify] VolumeProfile validComponents={validComps}/{(profile != null ? profile.components.Count : 0)}");
+            var city = AssetDatabase.LoadAssetAtPath<VolumeProfile>(RiverMarch.City.CityLightingPreset.VolumeProfileAssetPath);
+            if (!city || !city.TryGet<Tonemapping>(out _) || !city.TryGet<ColorAdjustments>(out _) ||
+                !city.TryGet<Bloom>(out _) || !city.TryGet<Vignette>(out _))
+                throw new InvalidOperationException("City grading is missing required volume components.");
+            Debug.Log($"[ColdBootVerify] City VolumeProfile validComponents={city.components.FindAll(c => c).Count}/{city.components.Count}");
             CaptureVerificationScreenshots();
             RiverMarchCampaignSetup.CaptureCampaignScreenshots();
             // Also verify pixel brightness of verify_hud_preview.png isn't blown out white!
@@ -2576,24 +2587,27 @@ namespace RiverMarch.Editor
             volume.sharedProfile = profile;
             if (profile.TryGet(out ColorAdjustments color))
             {
-                color.postExposure.Override(.24f);
-                color.contrast.Override(6f);
-                color.saturation.Override(16f);
+                color.postExposure.Override(.14f);
+                color.contrast.Override(7f);
+                color.saturation.Override(7f);
             }
             if (profile.TryGet(out Bloom bloom))
             {
-                bloom.threshold.Override(1.02f);
-                bloom.intensity.Override(.24f);
+                bloom.threshold.Override(1.14f);
+                bloom.intensity.Override(.15f);
+                bloom.clamp.Override(6f);
             }
+            if (profile.TryGet(out MotionBlur blur)) blur.active = false;
             if (profile.TryGet(out Vignette vignette)) vignette.intensity.Override(.06f);
             foreach (var component in profile.components) EditorUtility.SetDirty(component);
             var sun = GameObject.Find("SunLight").GetComponent<Light>();
-            sun.shadowStrength = .52f;
+            sun.intensity = 2.48f;
+            sun.shadowStrength = .74f;
             sun.shadowNormalBias = .18f;
             sun.color = new Color(1f, .96f, .86f);
-            RenderSettings.ambientSkyColor = new Color(.62f, .82f, 1.0f);
-            RenderSettings.ambientEquatorColor = new Color(.84f, .90f, .96f);
-            RenderSettings.ambientGroundColor = new Color(.58f, .64f, .52f);
+            RenderSettings.ambientSkyColor = new Color(.65f, .79f, .96f);
+            RenderSettings.ambientEquatorColor = new Color(.78f, .81f, .85f);
+            RenderSettings.ambientGroundColor = new Color(.58f, .53f, .44f);
         }
 
         public static void CaptureBattleArt()

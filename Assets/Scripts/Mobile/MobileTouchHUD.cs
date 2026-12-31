@@ -17,6 +17,13 @@ namespace RiverMarch.Mobile
         Hold
     }
 
+    public enum OverviewCombatMode
+    {
+        Manual = 0,       // 1 手动战斗：主角原地不动，士兵遵循主角操作
+        HeroDelegate = 1, // 2 委派战斗：主角AI操作，士兵仍遵循主角操作
+        FullAuto = 2      // 3 自动战斗：主角与士兵均由AI操作
+    }
+
     /// <summary>
     /// Crisp Three Kingdoms Mobile Touch HUD (SafeArea aware, dynamic OS CJK font, anti-aliased circular controls):
     /// - Top-Left: General Name, HP bar, Stamina bar, Kill count
@@ -51,6 +58,15 @@ namespace RiverMarch.Mobile
         public event Action OnRallyPressed;
         public event Action OnToggleSiegeFocus;
         public event Action OnToggleMount;
+        public event Action OnCycleAutoMode;
+        public event Action OnCycleBattleSpeed;
+        public event Action<float> OnZoomOverview;
+        public event Action OnFocusOverview;
+        public event Action OnToggleDrawMode;
+        public event Action<SquadDivision> OnSelectDivision;
+        public event Action<FormationShape> OnSelectFormation;
+        public event Action<Branch, SquadDivision> OnReassignBranchToDivision;
+        public event Action OnAutoAssignDivisions;
 
         public Canvas HudCanvas => _canvas;
         public RectTransform SafeArea => _safeRt;
@@ -59,11 +75,17 @@ namespace RiverMarch.Mobile
         public Sprite WhiteSprite => _whiteSprite;
         public bool ExternalOverlayOpen { get; set; }
         public bool IsOverlayOpen => (_victoryPanel != null && _victoryPanel.activeSelf) || ExternalOverlayOpen;
+        public bool IsLookZoneActive => _lookZoneGo != null && _lookZoneGo.activeSelf;
+        public float HurtFlashAlpha => _hurtAlpha;
+        public bool IsFormationPickerOpen => _formationPickerGo != null && _formationPickerGo.activeSelf;
+        public bool IsDivisionEditorOpen => _divisionEditorGo != null && _divisionEditorGo.activeSelf;
 
         private Canvas _canvas;
         private RectTransform _safeRt;
         private RectTransform _worldOverlayLayer;
         private Font _uiFont;
+        private GameObject _lookZoneGo;
+        private GameObject _pcHintGo;
 
         private RectTransform _joyBg;
         private RectTransform _joyKnob;
@@ -110,6 +132,33 @@ namespace RiverMarch.Mobile
         private Text _mountBtnText;
         private GameObject _mountBtnGo;
         private GameObject _dashBtnGo;
+
+        private GameObject _overviewCtrlRoot;
+        private Image _autoModeBtnImg;
+        private Image _autoModeBorderImg;
+        private Text _autoModeTitleText;
+        private Text _autoModeSubText;
+        private Image _speedBtnImg;
+        private Image _speedBorderImg;
+        private Text _speedTitleText;
+        private Text _speedSubText;
+        private Image _drawModeBtnImg;
+        private Image _drawModeBorderImg;
+        private Text _drawModeTitleText;
+        private Text _drawModeSubText;
+        private GameObject _spectateBannerGo;
+        private Text _spectateBannerText;
+        private GameObject[] _divBtnGos;
+        private Image[] _divBtnBorders;
+        private Image[] _divBtnFills;
+        private Text[] _divBtnTexts;
+        private GameObject _formationPickerGo;
+        private Image[] _formCardBorders;
+        private Image[] _formCardFills;
+        private GameObject _divisionEditorGo;
+        private bool _overviewActive;
+        private bool _heroFallen;
+        private FormationShape _currentFormationShape = FormationShape.Line;
 
         private Image _hurtVignette;
         private float _hurtAlpha;
@@ -388,10 +437,79 @@ namespace RiverMarch.Mobile
             if (_retreatBtnGo != null) _retreatBtnGo.SetActive(active);
         }
 
-        public void SetTacticalState(CommandGroup group, FormationShape shape, int count)
+        public void SetTacticalState(CommandGroup group, FormationShape shape, int count, string customGroupLabel = null)
         {
-            if (_groupBtnText != null) _groupBtnText.text = $"{CampaignCatalog.CommandGroupName(group)}({count})";
+            _currentFormationShape = shape;
+            string groupLabel = string.IsNullOrEmpty(customGroupLabel)
+                ? CampaignCatalog.CommandGroupName(group)
+                : customGroupLabel;
+            if (_groupBtnText != null) _groupBtnText.text = $"{groupLabel}({count})";
             if (_formBtnText != null) _formBtnText.text = CampaignCatalog.FormationName(shape);
+            RefreshFormationPickerHighlight();
+        }
+
+        public void SetDivisionCounts(int[] counts, SquadDivision selected)
+        {
+            if (_divBtnGos == null || counts == null) return;
+            for (int i = 0; i < _divBtnGos.Length && i < counts.Length; i++)
+            {
+                if (_divBtnGos[i] == null) continue;
+                bool show = i == 0 || counts[i] > 0;
+                if (_divBtnGos[i].activeSelf != show) _divBtnGos[i].SetActive(show);
+                if (!show) continue;
+                bool active = i == (int)selected;
+                if (_divBtnTexts != null && _divBtnTexts[i] != null)
+                    _divBtnTexts[i].text = $"{CampaignCatalog.DivisionName((SquadDivision)i)} {counts[i]}";
+                if (_divBtnBorders != null && _divBtnBorders[i] != null)
+                    _divBtnBorders[i].color = active
+                        ? new Color(1.00f, 0.84f, 0.36f, 0.98f)
+                        : new Color(0.55f, 0.48f, 0.36f, 0.62f);
+                if (_divBtnFills != null && _divBtnFills[i] != null)
+                    _divBtnFills[i].color = active
+                        ? new Color(0.42f, 0.28f, 0.10f, 0.94f)
+                        : Lacquer;
+            }
+        }
+
+        public void ToggleFormationPicker()
+        {
+            if (_formationPickerGo == null) return;
+            bool next = !_formationPickerGo.activeSelf;
+            if (next && _divisionEditorGo != null) _divisionEditorGo.SetActive(false);
+            _formationPickerGo.SetActive(next);
+            if (next) RefreshFormationPickerHighlight();
+        }
+
+        public void ToggleDivisionEditor()
+        {
+            if (_divisionEditorGo == null) return;
+            bool next = !_divisionEditorGo.activeSelf;
+            if (next && _formationPickerGo != null) _formationPickerGo.SetActive(false);
+            _divisionEditorGo.SetActive(next);
+        }
+
+        public void CloseTacticalPopups()
+        {
+            if (_formationPickerGo != null) _formationPickerGo.SetActive(false);
+            if (_divisionEditorGo != null) _divisionEditorGo.SetActive(false);
+        }
+
+        private void RefreshFormationPickerHighlight()
+        {
+            if (_formCardBorders == null || _formCardFills == null) return;
+            int activeIdx = (int)_currentFormationShape;
+            for (int i = 0; i < _formCardBorders.Length; i++)
+            {
+                bool active = i == activeIdx;
+                if (_formCardBorders[i] != null)
+                    _formCardBorders[i].color = active
+                        ? new Color(1.00f, 0.84f, 0.36f, 0.98f)
+                        : new Color(0.58f, 0.48f, 0.32f, 0.65f);
+                if (_formCardFills[i] != null)
+                    _formCardFills[i].color = active
+                        ? new Color(0.34f, 0.22f, 0.09f, 0.95f)
+                        : new Color(0.11f, 0.095f, 0.085f, 0.92f);
+            }
         }
 
         public void SetMountedState(bool mounted, bool allowed, float energy01)
@@ -411,13 +529,116 @@ namespace RiverMarch.Mobile
 
         public void SetOverviewActive(bool active)
         {
-            if (_overviewBtnText != null) _overviewBtnText.text = active ? "返回" : "俯瞰";
-            if (_overviewBtnImg != null) _overviewBtnImg.color = active ? new Color(0.62f, 0.44f, 0.14f, 0.96f) : Lacquer;
-            if (_joyBg != null) _joyBg.gameObject.SetActive(!active);
-            if (_atkBtnRt != null) _atkBtnRt.gameObject.SetActive(!active);
-            if (_grdBtnImg != null) _grdBtnImg.gameObject.SetActive(!active);
-            if (_dashBtnGo != null) _dashBtnGo.SetActive(!active);
-            if (_mountBtnGo != null) _mountBtnGo.SetActive(!active);
+            _overviewActive = active;
+            if (_overviewBtnText != null) _overviewBtnText.text = _heroFallen ? "观战" : (active ? "返回" : "俯瞰");
+            if (_overviewBtnImg != null) _overviewBtnImg.color = active
+                ? (_heroFallen ? new Color(0.56f, 0.22f, 0.14f, 0.96f) : new Color(0.62f, 0.44f, 0.14f, 0.96f))
+                : Lacquer;
+            bool showCombat = !active && !_heroFallen;
+            if (_lookZoneGo != null) _lookZoneGo.SetActive(showCombat);
+            if (_joyBg != null) _joyBg.gameObject.SetActive(showCombat);
+            if (_atkBtnRt != null) _atkBtnRt.gameObject.SetActive(showCombat);
+            if (_grdBtnImg != null) _grdBtnImg.gameObject.SetActive(showCombat);
+            if (_dashBtnGo != null) _dashBtnGo.SetActive(showCombat);
+            if (_mountBtnGo != null) _mountBtnGo.SetActive(showCombat);
+            if (_overviewCtrlRoot != null) _overviewCtrlRoot.SetActive(active);
+            if (_spectateBannerGo != null) _spectateBannerGo.SetActive(active && _heroFallen);
+            if (_pcHintGo != null) _pcHintGo.SetActive(!active && !Application.isMobilePlatform && Keyboard.current != null);
+            if (!active) CloseTacticalPopups();
+            if (active) ClearHurtFlash();
+        }
+
+        public void SetRetreatVisible(bool visible)
+        {
+            if (_retreatBtnGo != null) _retreatBtnGo.SetActive(visible);
+        }
+
+        public void SetOverviewControlState(OverviewCombatMode mode, float speedScale, bool heroFallen, bool drawMode = false)
+        {
+            _heroFallen = heroFallen;
+            if (_overviewBtnText != null) _overviewBtnText.text = heroFallen ? "观战" : (_overviewActive ? "返回" : "俯瞰");
+            if (_overviewBtnImg != null && _overviewActive)
+                _overviewBtnImg.color = heroFallen ? new Color(0.56f, 0.22f, 0.14f, 0.96f) : new Color(0.62f, 0.44f, 0.14f, 0.96f);
+
+            if (_drawModeTitleText != null && _drawModeSubText != null && _drawModeBtnImg != null && _drawModeBorderImg != null)
+            {
+                if (drawMode)
+                {
+                    _drawModeTitleText.text = "画阵";
+                    _drawModeSubText.text = "拖地拉线";
+                    _drawModeBtnImg.color = new Color(0.46f, 0.28f, 0.10f, 0.95f);
+                    _drawModeBorderImg.color = new Color(1.00f, 0.84f, 0.38f, 0.98f);
+                }
+                else
+                {
+                    _drawModeTitleText.text = "移镜";
+                    _drawModeSubText.text = "拖屏视野";
+                    _drawModeBtnImg.color = new Color(0.11f, 0.24f, 0.30f, 0.94f);
+                    _drawModeBorderImg.color = new Color(0.50f, 0.86f, 0.92f, 0.92f);
+                }
+            }
+
+            if (_autoModeTitleText != null && _autoModeSubText != null && _autoModeBtnImg != null && _autoModeBorderImg != null)
+            {
+                switch (mode)
+                {
+                    case OverviewCombatMode.Manual:
+                        _autoModeTitleText.text = "手动战斗";
+                        _autoModeSubText.text = heroFallen ? "手操余部" : "主将不动·手操士兵";
+                        _autoModeBtnImg.color = Lacquer;
+                        _autoModeBorderImg.color = new Color(0.68f, 0.56f, 0.34f, 0.85f);
+                        break;
+                    case OverviewCombatMode.HeroDelegate:
+                        _autoModeTitleText.text = "委派战斗";
+                        _autoModeSubText.text = "主将AI·手操士兵";
+                        _autoModeBtnImg.color = new Color(0.11f, 0.30f, 0.36f, 0.94f);
+                        _autoModeBorderImg.color = new Color(0.48f, 0.88f, 0.94f, 0.96f);
+                        break;
+                    default:
+                        _autoModeTitleText.text = "自动战斗";
+                        _autoModeSubText.text = heroFallen ? "余部AI自动作战" : "主将+全军AI作战";
+                        _autoModeBtnImg.color = new Color(0.52f, 0.22f, 0.10f, 0.95f);
+                        _autoModeBorderImg.color = new Color(1.00f, 0.82f, 0.36f, 0.98f);
+                        break;
+                }
+            }
+
+            if (_speedTitleText != null && _speedSubText != null && _speedBtnImg != null && _speedBorderImg != null)
+            {
+                if (speedScale <= 0.5f)
+                {
+                    _speedTitleText.text = "0.3x";
+                    _speedSubText.text = "战术慢镜";
+                    _speedBtnImg.color = new Color(0.12f, 0.20f, 0.32f, 0.94f);
+                    _speedBorderImg.color = new Color(0.56f, 0.78f, 0.98f, 0.92f);
+                }
+                else if (speedScale <= 1.25f)
+                {
+                    _speedTitleText.text = "1x";
+                    _speedSubText.text = "正常倍速";
+                    _speedBtnImg.color = Lacquer;
+                    _speedBorderImg.color = Brass;
+                }
+                else if (speedScale <= 2.25f)
+                {
+                    _speedTitleText.text = "2x";
+                    _speedSubText.text = "二倍加速";
+                    _speedBtnImg.color = new Color(0.44f, 0.30f, 0.10f, 0.95f);
+                    _speedBorderImg.color = new Color(1.00f, 0.84f, 0.38f, 0.96f);
+                }
+                else
+                {
+                    _speedTitleText.text = "3x";
+                    _speedSubText.text = "三倍极速";
+                    _speedBtnImg.color = new Color(0.54f, 0.16f, 0.12f, 0.95f);
+                    _speedBorderImg.color = new Color(1.00f, 0.62f, 0.32f, 0.98f);
+                }
+            }
+
+            if (_spectateBannerGo != null)
+                _spectateBannerGo.SetActive(_overviewActive && heroFallen);
+            if (_spectateBannerText != null && heroFallen)
+                _spectateBannerText.text = "主将重伤 · 余部死战观战中（可调倍速或撤军）";
         }
 
         public void SetSiegeStatus(bool visible, string text, bool canSwitchCamp)
@@ -493,12 +714,24 @@ namespace RiverMarch.Mobile
 
         public void TriggerHurtFlash(float alpha)
         {
+            if (_overviewActive) return;
             _hurtAlpha = Mathf.Clamp(Mathf.Max(_hurtAlpha, alpha), 0f, 0.28f);
             if (_hurtVignette != null)
             {
                 _hurtVignette.color = new Color(0.84f, 0.08f, 0.06f, _hurtAlpha);
             }
         }
+
+        public void ClearHurtFlash()
+        {
+            _hurtAlpha = 0f;
+            if (_hurtVignette != null)
+            {
+                _hurtVignette.color = new Color(0.84f, 0.08f, 0.06f, 0f);
+            }
+        }
+
+        public bool IsBossBarVisible => _bossBarGo != null && _bossBarGo.activeSelf;
 
         public void SetBossBar(bool visible, string title, float hp01)
         {
@@ -795,8 +1028,9 @@ namespace RiverMarch.Mobile
             Font uiFont = LoadCjkFont();
             _uiFont = uiFont;
 
-            // Right-half invisible touch camera orbit zone (behind buttons)
+            // Right-half invisible touch camera orbit zone (behind buttons; disabled during Overview so pan/pinch works on mobile!)
             var lookZone = CreateImage(safeRt, "LookZone", null, new Color(0f, 0f, 0f, 0f));
+            _lookZoneGo = lookZone.gameObject;
             lookZone.rectTransform.anchorMin = new Vector2(0.40f, 0f);
             lookZone.rectTransform.anchorMax = Vector2.one;
             lookZone.rectTransform.offsetMin = Vector2.zero;
@@ -958,9 +1192,69 @@ namespace RiverMarch.Mobile
             _mountBtnText = mntBtn.GetComponentInChildren<Text>();
             if (_mountBtnText != null) { _mountBtnText.fontSize = 16; _mountBtnText.supportRichText = true; }
 
+            // 6B. OVERVIEW BOTTOM-RIGHT CONTROLS (Auto-Battle 3-state + Speed Multiplier + Spectator Badge)
+            _overviewCtrlRoot = new GameObject("OverviewControls");
+            _overviewCtrlRoot.transform.SetParent(safeRt, false);
+            var ovCtrlRt = _overviewCtrlRoot.AddComponent<RectTransform>();
+            ovCtrlRt.anchorMin = Vector2.zero;
+            ovCtrlRt.anchorMax = Vector2.one;
+            ovCtrlRt.offsetMin = Vector2.zero;
+            ovCtrlRt.offsetMax = Vector2.zero;
+
+            CreateOverviewActionButton(
+                ovCtrlRt, uiFont, "Btn_OverviewSpeed",
+                "0.3x", "战术慢镜",
+                new Vector2(-20f, 24f), new Vector2(114f, 54f),
+                new Color(0.12f, 0.20f, 0.32f, 0.94f), new Color(0.56f, 0.78f, 0.98f, 0.92f),
+                () => OnCycleBattleSpeed?.Invoke(),
+                out _speedBtnImg, out _speedBorderImg, out _speedTitleText, out _speedSubText);
+
+            CreateOverviewActionButton(
+                ovCtrlRt, uiFont, "Btn_OverviewAutoMode",
+                "手动战斗", "主将不动·手操士兵",
+                new Vector2(-144f, 24f), new Vector2(168f, 54f),
+                Lacquer, Brass,
+                () => OnCycleAutoMode?.Invoke(),
+                out _autoModeBtnImg, out _autoModeBorderImg, out _autoModeTitleText, out _autoModeSubText);
+
+            var specBorder = CreatePillPanel(ovCtrlRt, "SpectateBanner", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-20f, 86f), new Vector2(292f, 30f), new Color(0.86f, 0.34f, 0.22f, 0.92f));
+            specBorder.pivot = new Vector2(1f, 0f);
+            specBorder.anchoredPosition = new Vector2(-20f, 86f);
+            var specBg = CreateImage(specBorder, "Bg", _pillSprite, new Color(0.14f, 0.06f, 0.05f, 0.92f));
+            specBg.raycastTarget = false;
+            SetOffsets(specBg.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+            _spectateBannerText = CreateText(specBg.rectTransform, uiFont, "主将重伤 · 余部死战观战中（可调倍速或撤军）", 12, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.68f));
+            _spectateBannerText.fontStyle = FontStyle.Bold;
+            SetOffsets(_spectateBannerText.rectTransform, 6f, 2f, 6f, 2f);
+            _spectateBannerGo = specBorder.gameObject;
+            _spectateBannerGo.SetActive(false);
+
+            // Right-side Overview camera navigation column: 移镜/画阵 toggle + 放大 + 缩小 + 回中
+            CreateOverviewActionButton(
+                ovCtrlRt, uiFont, "Btn_OverviewDrawMode",
+                "移镜", "拖屏视野",
+                new Vector2(-20f, 274f), new Vector2(92f, 52f),
+                new Color(0.11f, 0.24f, 0.30f, 0.94f), new Color(0.50f, 0.86f, 0.92f, 0.92f),
+                () => OnToggleDrawMode?.Invoke(),
+                out _drawModeBtnImg, out _drawModeBorderImg, out _drawModeTitleText, out _drawModeSubText);
+
+            CreateOverviewCompactButton(ovCtrlRt, uiFont, "Btn_OverviewZoomIn", "放大 +", new Vector2(-20f, 222f), new Vector2(82f, 42f), () => OnZoomOverview?.Invoke(0.78f));
+            CreateOverviewCompactButton(ovCtrlRt, uiFont, "Btn_OverviewZoomOut", "缩小 -", new Vector2(-20f, 174f), new Vector2(82f, 42f), () => OnZoomOverview?.Invoke(1.28f));
+            CreateOverviewCompactButton(ovCtrlRt, uiFont, "Btn_OverviewFocus", "回中", new Vector2(-20f, 126f), new Vector2(82f, 42f), () => OnFocusOverview?.Invoke());
+
+            // Bottom-center Five-Division Squad Bar (全军 / 前锋 / 中军 / 左翼 / 右翼 / 后卫 + 编队 + 八阵)
+            BuildOverviewDivisionBar(ovCtrlRt, uiFont);
+
+            _overviewCtrlRoot.SetActive(false);
+
+            // 6C. 2x4 Classical Eight-Formation Picker Popup & Branch-to-Division Editor Popup
+            BuildFormationPickerPopup(safeRt, uiFont);
+            BuildDivisionEditorPopup(safeRt, uiFont);
+
             // Subtle PC/Emulator keybind hint bar at very bottom center
             var hint = CreateText(safeRt, uiFont, "WASD 移动 · 左键/J/空格 挥砍 · F 重劈/齐射 · 右键视角 · K 格挡 · Shift 疾步 · Tab 换将 · 1/2/3 军令 · M 静音", 12, TextAnchor.LowerCenter, new Color(1f, 0.96f, 0.86f, 0.74f));
-            hint.gameObject.SetActive(!Application.isMobilePlatform && Keyboard.current != null);
+            _pcHintGo = hint.gameObject;
+            _pcHintGo.SetActive(!Application.isMobilePlatform && Keyboard.current != null);
             hint.raycastTarget = false;
             var hintRt = hint.rectTransform;
             hintRt.anchorMin = new Vector2(0.20f, 0f);
@@ -1203,6 +1497,267 @@ namespace RiverMarch.Mobile
             rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(left, bottom);
             rt.offsetMax = new Vector2(-right, -top);
+        }
+
+        private void CreateOverviewActionButton(
+            Transform parent, Font font, string name, string title, string sub,
+            Vector2 pos, Vector2 size, Color bg, Color borderColor, Action onClick,
+            out Image bgImg, out Image borderImg, out Text titleTxt, out Text subTxt)
+        {
+            var border = CreateImage(parent, name, _pillSprite, borderColor);
+            var rt = border.rectTransform;
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            borderImg = border;
+
+            bgImg = CreateImage(rt, "Fill", _pillSprite, bg);
+            bgImg.raycastTarget = false;
+            SetOffsets(bgImg.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+            var btn = border.gameObject.AddComponent<Button>();
+            btn.targetGraphic = bgImg;
+            btn.onClick.AddListener(() => onClick?.Invoke());
+
+            titleTxt = CreateText(rt, font, title, 16, TextAnchor.UpperCenter, new Color(1f, 0.94f, 0.80f));
+            titleTxt.fontStyle = FontStyle.Bold;
+            SetOffsets(titleTxt.rectTransform, 4f, 20f, 4f, 6f);
+
+            subTxt = CreateText(rt, font, sub, 11, TextAnchor.LowerCenter, new Color(0.92f, 0.86f, 0.72f, 0.92f));
+            SetOffsets(subTxt.rectTransform, 4f, 5f, 4f, 28f);
+        }
+
+        private void CreateOverviewCompactButton(Transform parent, Font font, string name, string label, Vector2 pos, Vector2 size, Action onClick)
+        {
+            var border = CreateImage(parent, name, _pillSprite, Brass);
+            var rt = border.rectTransform;
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+
+            var bg = CreateImage(rt, "Fill", _pillSprite, Lacquer);
+            bg.raycastTarget = false;
+            SetOffsets(bg.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+            var btn = border.gameObject.AddComponent<Button>();
+            btn.targetGraphic = bg;
+            btn.onClick.AddListener(() => onClick?.Invoke());
+
+            var txt = CreateText(rt, font, label, 15, TextAnchor.MiddleCenter, new Color(1f, 0.94f, 0.80f));
+            txt.fontStyle = FontStyle.Bold;
+            SetOffsets(txt.rectTransform, 4f, 2f, 4f, 2f);
+        }
+
+        private void BuildOverviewDivisionBar(Transform parent, Font font)
+        {
+            var barGo = new GameObject("OverviewDivisionBar");
+            barGo.transform.SetParent(parent, false);
+            var barRt = barGo.AddComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0.5f, 0f);
+            barRt.anchorMax = new Vector2(0.5f, 0f);
+            barRt.pivot = new Vector2(0.5f, 0f);
+            barRt.anchoredPosition = new Vector2(0f, 24f);
+            barRt.sizeDelta = new Vector2(600f, 44f);
+
+            var hlg = barGo.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 4f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = false;
+            hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            _divBtnGos = new GameObject[CampaignCatalog.DivisionCount];
+            _divBtnBorders = new Image[CampaignCatalog.DivisionCount];
+            _divBtnFills = new Image[CampaignCatalog.DivisionCount];
+            _divBtnTexts = new Text[CampaignCatalog.DivisionCount];
+
+            for (int i = 0; i < CampaignCatalog.DivisionCount; i++)
+            {
+                SquadDivision div = (SquadDivision)i;
+                var border = CreateImage(barRt, $"DivBtn_{div}", _pillSprite, i == 0 ? new Color(1f, 0.84f, 0.36f, 0.98f) : new Color(0.55f, 0.48f, 0.36f, 0.62f));
+                var rt = border.rectTransform;
+                rt.sizeDelta = new Vector2(74f, 42f);
+
+                var fill = CreateImage(rt, "Fill", _pillSprite, i == 0 ? new Color(0.42f, 0.28f, 0.10f, 0.94f) : Lacquer);
+                fill.raycastTarget = false;
+                SetOffsets(fill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+                var btn = border.gameObject.AddComponent<Button>();
+                btn.targetGraphic = fill;
+                btn.onClick.AddListener(() => OnSelectDivision?.Invoke(div));
+
+                var txt = CreateText(rt, font, CampaignCatalog.DivisionName(div), 13, TextAnchor.MiddleCenter, new Color(1f, 0.95f, 0.84f));
+                txt.fontStyle = FontStyle.Bold;
+                SetOffsets(txt.rectTransform, 3f, 2f, 3f, 2f);
+
+                _divBtnGos[i] = border.gameObject;
+                _divBtnBorders[i] = border;
+                _divBtnFills[i] = fill;
+                _divBtnTexts[i] = txt;
+            }
+
+            CreateDivisionBarAction(barRt, font, "Btn_OpenFormationPicker", "八阵", new Color(0.36f, 0.22f, 0.10f, 0.94f), ToggleFormationPicker);
+            CreateDivisionBarAction(barRt, font, "Btn_OpenDivisionEditor", "编队", new Color(0.14f, 0.28f, 0.32f, 0.94f), ToggleDivisionEditor);
+        }
+
+        private void CreateDivisionBarAction(Transform parent, Font font, string name, string label, Color bgCol, Action onClick)
+        {
+            var border = CreateImage(parent, name, _pillSprite, Brass);
+            var rt = border.rectTransform;
+            rt.sizeDelta = new Vector2(54f, 42f);
+            var fill = CreateImage(rt, "Fill", _pillSprite, bgCol);
+            fill.raycastTarget = false;
+            SetOffsets(fill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+            var btn = border.gameObject.AddComponent<Button>();
+            btn.targetGraphic = fill;
+            btn.onClick.AddListener(() => onClick?.Invoke());
+            var txt = CreateText(rt, font, label, 13, TextAnchor.MiddleCenter, new Color(1f, 0.94f, 0.78f));
+            txt.fontStyle = FontStyle.Bold;
+            SetOffsets(txt.rectTransform, 2f, 2f, 2f, 2f);
+        }
+
+        private void BuildFormationPickerPopup(RectTransform safeRt, Font font)
+        {
+            var frame = CreatePillPanel(safeRt, "FormationPickerPopup", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 16f), new Vector2(624f, 238f), Brass);
+            frame.pivot = new Vector2(0.5f, 0.5f);
+            frame.anchoredPosition = new Vector2(0f, 16f);
+
+            var bg = CreateImage(frame, "Inner", _pillSprite, new Color(0.068f, 0.060f, 0.054f, 0.95f));
+            SetOffsets(bg.rectTransform, 2f, 2f, 2f, 2f);
+
+            var title = CreateText(bg.rectTransform, font, "八阵选阵", 19, TextAnchor.UpperLeft, new Color(1f, 0.89f, 0.62f));
+            title.fontStyle = FontStyle.Bold;
+            SetOffsets(title.rectTransform, 18f, 188f, 120f, 12f);
+
+            var closeBtn = CreateTopPillButton(bg.rectTransform, font, "关闭", new Vector2(-12f, -10f), new Vector2(64f, 30f), Strike, () => _formationPickerGo.SetActive(false));
+            var closeTxt = closeBtn.GetComponentInChildren<Text>();
+            if (closeTxt != null) closeTxt.fontSize = 13;
+
+            _formCardBorders = new Image[CampaignCatalog.FormationCount];
+            _formCardFills = new Image[CampaignCatalog.FormationCount];
+
+            const float cardW = 140f;
+            const float cardH = 74f;
+            const float gapX = 10f;
+            const float gapY = 10f;
+            float startX = -((cardW * 4f + gapX * 3f) * 0.5f) + cardW * 0.5f;
+
+            for (int i = 0; i < CampaignCatalog.FormationCount; i++)
+            {
+                FormationShape shape = (FormationShape)i;
+                FormationBonus bonus = CampaignCatalog.GetFormationBonus(shape);
+                int row = i / 4;
+                int col = i % 4;
+                float cx = startX + col * (cardW + gapX);
+                float cy = row == 0 ? 22f : -(cardH + gapY - 22f);
+
+                var cBorder = CreateImage(bg.rectTransform, $"FormCard_{shape}", _pillSprite, new Color(0.58f, 0.48f, 0.32f, 0.65f));
+                var crt = cBorder.rectTransform;
+                crt.anchorMin = new Vector2(0.5f, 0.5f);
+                crt.anchorMax = new Vector2(0.5f, 0.5f);
+                crt.pivot = new Vector2(0.5f, 0.5f);
+                crt.anchoredPosition = new Vector2(cx, cy);
+                crt.sizeDelta = new Vector2(cardW, cardH);
+
+                var cFill = CreateImage(crt, "Fill", _pillSprite, new Color(0.11f, 0.095f, 0.085f, 0.92f));
+                cFill.raycastTarget = false;
+                SetOffsets(cFill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+                var btn = cBorder.gameObject.AddComponent<Button>();
+                btn.targetGraphic = cFill;
+                btn.onClick.AddListener(() =>
+                {
+                    OnSelectFormation?.Invoke(shape);
+                    _formationPickerGo.SetActive(false);
+                });
+
+                var nameTxt = CreateText(crt, font, CampaignCatalog.FormationName(shape), 16, TextAnchor.UpperCenter, new Color(1f, 0.93f, 0.76f));
+                nameTxt.fontStyle = FontStyle.Bold;
+                SetOffsets(nameTxt.rectTransform, 6f, 34f, 6f, 10f);
+
+                var tagTxt = CreateText(crt, font, bonus.ShortTag, 11, TextAnchor.LowerCenter, new Color(0.82f, 0.88f, 0.76f, 0.95f));
+                tagTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                SetOffsets(tagTxt.rectTransform, 6f, 8f, 6f, 38f);
+
+                _formCardBorders[i] = cBorder;
+                _formCardFills[i] = cFill;
+            }
+
+            _formationPickerGo = frame.gameObject;
+            _formationPickerGo.SetActive(false);
+        }
+
+        private void BuildDivisionEditorPopup(RectTransform safeRt, Font font)
+        {
+            var frame = CreatePillPanel(safeRt, "DivisionEditorPopup", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 16f), new Vector2(548f, 224f), Brass);
+            frame.pivot = new Vector2(0.5f, 0.5f);
+            frame.anchoredPosition = new Vector2(0f, 16f);
+
+            var bg = CreateImage(frame, "Inner", _pillSprite, new Color(0.068f, 0.060f, 0.054f, 0.95f));
+            SetOffsets(bg.rectTransform, 2f, 2f, 2f, 2f);
+
+            var title = CreateText(bg.rectTransform, font, "五部编队调整", 19, TextAnchor.UpperLeft, new Color(1f, 0.89f, 0.62f));
+            title.fontStyle = FontStyle.Bold;
+            SetOffsets(title.rectTransform, 18f, 174f, 180f, 12f);
+
+            var autoBtn = CreateTopPillButton(bg.rectTransform, font, "自动分编", new Vector2(-84f, -10f), new Vector2(82f, 30f), new Color(0.16f, 0.36f, 0.32f, 0.94f), () => OnAutoAssignDivisions?.Invoke());
+            var autoTxt = autoBtn.GetComponentInChildren<Text>();
+            if (autoTxt != null) autoTxt.fontSize = 13;
+
+            var closeBtn = CreateTopPillButton(bg.rectTransform, font, "关闭", new Vector2(-12f, -10f), new Vector2(64f, 30f), Strike, () => _divisionEditorGo.SetActive(false));
+            var closeTxt = closeBtn.GetComponentInChildren<Text>();
+            if (closeTxt != null) closeTxt.fontSize = 13;
+
+            (Branch branch, string label)[] rows =
+            {
+                (Branch.Infantry, "步兵"),
+                (Branch.Cavalry, "骑兵"),
+                (Branch.Archer, "弓兵")
+            };
+
+            for (int r = 0; r < rows.Length; r++)
+            {
+                Branch br = rows[r].branch;
+                float rowY = 36f - r * 48f;
+
+                var lbl = CreateText(bg.rectTransform, font, rows[r].label, 16, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.76f));
+                lbl.fontStyle = FontStyle.Bold;
+                var lrt = lbl.rectTransform;
+                lrt.anchorMin = new Vector2(0.5f, 0.5f);
+                lrt.anchorMax = new Vector2(0.5f, 0.5f);
+                lrt.pivot = new Vector2(0.5f, 0.5f);
+                lrt.anchoredPosition = new Vector2(-220f, rowY);
+                lrt.sizeDelta = new Vector2(64f, 36f);
+
+                for (int d = 1; d < CampaignCatalog.DivisionCount; d++)
+                {
+                    SquadDivision targetDiv = (SquadDivision)d;
+                    float bx = -132f + (d - 1) * 86f;
+                    var bImg = CreateImage(bg.rectTransform, $"Assign_{br}_{targetDiv}", _pillSprite, new Color(0.16f, 0.14f, 0.12f, 0.94f));
+                    var brt = bImg.rectTransform;
+                    brt.anchorMin = new Vector2(0.5f, 0.5f);
+                    brt.anchorMax = new Vector2(0.5f, 0.5f);
+                    brt.pivot = new Vector2(0.5f, 0.5f);
+                    brt.anchoredPosition = new Vector2(bx, rowY);
+                    brt.sizeDelta = new Vector2(78f, 36f);
+
+                    var btn = bImg.gameObject.AddComponent<Button>();
+                    btn.targetGraphic = bImg;
+                    btn.onClick.AddListener(() => OnReassignBranchToDivision?.Invoke(br, targetDiv));
+
+                    var bTxt = CreateText(brt, font, CampaignCatalog.DivisionName(targetDiv), 14, TextAnchor.MiddleCenter, new Color(0.98f, 0.94f, 0.84f));
+                    bTxt.fontStyle = FontStyle.Bold;
+                    SetOffsets(bTxt.rectTransform, 4f, 2f, 4f, 2f);
+                }
+            }
+
+            _divisionEditorGo = frame.gameObject;
+            _divisionEditorGo.SetActive(false);
         }
 
         private Button CreateTopPillButton(Transform parent, Font font, string label, Vector2 pos, Vector2 size, Color bg, Action onClick)

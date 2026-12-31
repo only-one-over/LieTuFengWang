@@ -62,11 +62,11 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _DirtAlbedo:
-        m_Texture: {fileID: 2800000, guid: 184e9468d8bcff14c98fc9c7bafebe1a, type: 3}
+        m_Texture: {fileID: 2800000, guid: 2acb646c28cf8524f961729656c22e66, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _DirtNormal:
-        m_Texture: {fileID: 2800000, guid: 8f681b9566700e943a34a416942f2e43, type: 3}
+        m_Texture: {fileID: 2800000, guid: 7149d5bf3e9a4384fa88e431ad2d2223, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _EmissionMap:
@@ -74,11 +74,11 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _GrassAlbedo:
-        m_Texture: {fileID: 2800000, guid: 749f88b3615746549bd73b7ae16041c3, type: 3}
+        m_Texture: {fileID: 2800000, guid: b748c3c4f96c96b4ea561b6e08846a76, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _GrassNormal:
-        m_Texture: {fileID: 2800000, guid: 32136c3337139b94b9b0991174c55f56, type: 3}
+        m_Texture: {fileID: 2800000, guid: 35333b3b97d80e94bb5b75935cc7db64, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainTex:
@@ -98,19 +98,19 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _PebbleAlbedo:
-        m_Texture: {fileID: 2800000, guid: aaadd9e8cbde4124683b592c251cc6ae, type: 3}
+        m_Texture: {fileID: 2800000, guid: fd41de7b2b9f53a4985cd0563addd5ef, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _PebbleNormal:
-        m_Texture: {fileID: 2800000, guid: 0fa22b893e9575a4b8caeddf6ce75047, type: 3}
+        m_Texture: {fileID: 2800000, guid: 7ec15d48d698cf142968477cf7d04393, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _RockAlbedo:
-        m_Texture: {fileID: 2800000, guid: 886167394e0c4c04c8fd9c34ad93addb, type: 3}
+        m_Texture: {fileID: 2800000, guid: 1f58d61595cf8264a83dd9a94be7afb0, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _RockNormal:
-        m_Texture: {fileID: 2800000, guid: 23d155e68238f5a4ea94a558c8ee82d9, type: 3}
+        m_Texture: {fileID: 2800000, guid: 2c0c5eea7a7b6ef45919f01fb50d1eea, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _SpecGlossMap:
@@ -140,29 +140,30 @@ Material:
     - _AlphaToMask: 0
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
-    - _BumpScale: 1.15
+    - _BumpScale: 1.45
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
     - _Cull: 2
     - _Cutoff: 0.5
     - _DetailAlbedoMapScale: 0
     - _DetailNormalMapScale: 0.95
-    - _DirtTile: 0.2
+    - _DirtTile: 0.24
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 0
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
-    - _GrassTile: 0.14
+    - _GrassTile: 0.18
     - _Metallic: 0
     - _OcclusionStrength: 1
+    - _PaletteMix: 0
     - _Parallax: 0.005
-    - _PebbleTile: 0.26
+    - _PebbleTile: 0.28
     - _QueueOffset: 0
     - _ReceiveFog: 1
     - _ReceiveShadows: 1
-    - _RockTile: 0.085
+    - _RockTile: 0.095
     - _ScreenSpaceReflections: 0
     - _ScreenSpaceReflectionsContributeTransparent: 1
     - _Smoothness: 0.06
@@ -173,17 +174,17 @@ Material:
     - _Surface: 0
     - _WaterLevel: -0.18
     - _WorkflowMode: 1
-    - _WorldSize: 200
+    - _WorldSize: 800
     - _XRMotionVectorsPass: 1
     - _ZWrite: 1
     m_Colors:
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
-    - _DirtTint: {r: 1.05, g: 0.94, b: 0.78, a: 1}
+    - _DirtTint: {r: 0.84, g: 0.76, b: 0.64, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
-    - _GrassTint: {r: 0.84, g: 0.9, b: 0.68, a: 1}
-    - _PebbleTint: {r: 0.76, g: 0.72, b: 0.64, a: 1}
-    - _RockTint: {r: 0.82, g: 0.78, b: 0.72, a: 1}
+    - _GrassTint: {r: 0.72, g: 0.74, b: 0.56, a: 1}
+    - _PebbleTint: {r: 0.72, g: 0.68, b: 0.6, a: 1}
+    - _RockTint: {r: 0.78, g: 0.74, b: 0.68, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

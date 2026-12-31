@@ -32,7 +32,7 @@ namespace RiverMarch.Editor
         private const string TitleScenePath = "Assets/Scenes/RiverMarchTitle.unity";
         private const string WorldMapScenePath = "Assets/Scenes/WorldMap.unity";
         private const string BattleScenePath = "Assets/Scenes/MobileBattleSlice.unity";
-        private const string TownScenePath = "Assets/Scenes/TownStreet.unity";
+        private const string CityScenePath = "Assets/Scenes/CityBuilder.unity";
         private const string ArchPrefabDir = "Assets/Prefabs/Architecture";
         private const string MeshDir = "Assets/Art/Environment/Meshes";
         private const string MatDir = "Assets/Art/Materials";
@@ -116,13 +116,13 @@ namespace RiverMarch.Editor
             ConfigureAudioAndPortraits();
             ArchitectureBank arch = BuildArchitectureMaterialsAndPrefabs();
             PersistArchitectureResources(arch);
-            // Register full Build Settings order: Title -> WorldMap -> MobileBattleSlice -> TownStreet.
+            // Register full Build Settings order: Title -> WorldMap -> MobileBattleSlice -> CityBuilder.
             EditorBuildSettings.scenes = new[]
             {
                 new EditorBuildSettingsScene(TitleScenePath, true),
                 new EditorBuildSettingsScene(WorldMapScenePath, true),
                 new EditorBuildSettingsScene(BattleScenePath, true),
-                new EditorBuildSettingsScene(TownScenePath, true),
+                new EditorBuildSettingsScene(CityScenePath, true),
                 new EditorBuildSettingsScene("Assets/Scenes/BattleLab.unity", true),
             };
 
@@ -159,7 +159,7 @@ namespace RiverMarch.Editor
 
             BuildTitleScene(generalPrefabs, arch, profile, skyMat);
             BuildWorldMapScene(generalPrefabs, allySoldierPrefab, arch, profile, skyMat);
-            BuildTownStreetScene(generalPrefabs, arch, profile, skyMat);
+            CitySceneSetup.BuildScene();
             CuratedAnimsSetup.BuildController();
             ModularHeroForgeSetup.BuildScene();
             HorseProSetup.BuildPrefab();
@@ -710,9 +710,7 @@ namespace RiverMarch.Editor
 
         private static Mesh SaveMesh(Mesh mesh, string path)
         {
-            if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
-            AssetDatabase.CreateAsset(mesh, path);
-            return AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            return RiverMarchSetup.SaveMeshAsset(mesh, path);
         }
 
         private static Mesh BuildWorldMapReliefMesh(CampaignState c)
@@ -791,6 +789,16 @@ namespace RiverMarch.Editor
 
         private static Mesh BuildWorldMapSeaMesh()
         {
+            return BuildWorldMapSeaMeshInternal(waterOnlyForCollider: false);
+        }
+
+        private static Mesh BuildWorldMapSeaColliderMesh()
+        {
+            return BuildWorldMapSeaMeshInternal(waterOnlyForCollider: true);
+        }
+
+        private static Mesh BuildWorldMapSeaMeshInternal(bool waterOnlyForCollider)
+        {
             const int nx = 220;
             const int ny = 140;
             const float w = 520f;
@@ -798,7 +806,7 @@ namespace RiverMarch.Editor
             var verts = new Vector3[(nx + 1) * (ny + 1)];
             var uvs = new Vector2[verts.Length];
             var colors = new Color[verts.Length];
-            var tris = new int[nx * ny * 6];
+            var sdfs = new float[verts.Length];
             for (int j = 0; j <= ny; j++)
             {
                 for (int i = 0; i <= nx; i++)
@@ -807,30 +815,38 @@ namespace RiverMarch.Editor
                     float v = j / (float)ny;
                     float wx = (u - 0.5f) * w;
                     float wz = (v - 0.5f) * d;
-                    float depth = -CampaignReliefMath.WaterSdf(CampaignReliefMath.ToMapX(wx), CampaignReliefMath.ToMapY(wz));
+                    float sdf = CampaignReliefMath.WaterSdf(CampaignReliefMath.ToMapX(wx), CampaignReliefMath.ToMapY(wz));
+                    float depth = -sdf;
                     float mask = Mathf.Clamp01(depth / 34f);
                     int idx = j * (nx + 1) + i;
+                    sdfs[idx] = sdf;
                     verts[idx] = new Vector3(wx, 0.16f, wz);
                     uvs[idx] = new Vector2(u, v);
                     colors[idx] = new Color(mask, mask, mask, 1f);
                 }
             }
-            int ti = 0;
+            var tris = new List<int>(nx * ny * 6);
             for (int j = 0; j < ny; j++)
             {
                 for (int i = 0; i < nx; i++)
                 {
                     int k = j * (nx + 1) + i;
                     int l = k + nx + 1;
-                    tris[ti++] = k; tris[ti++] = l; tris[ti++] = k + 1;
-                    tris[ti++] = k + 1; tris[ti++] = l; tris[ti++] = l + 1;
+                    if (waterOnlyForCollider)
+                    {
+                        // Exclude dry inland cells completely so underground NotWalkable sea never bleeds through dry terrain!
+                        float minSdf = Mathf.Min(Mathf.Min(sdfs[k], sdfs[k + 1]), Mathf.Min(sdfs[l], sdfs[l + 1]));
+                        if (minSdf >= 2.5f) continue;
+                    }
+                    tris.Add(k); tris.Add(l); tris.Add(k + 1);
+                    tris.Add(k + 1); tris.Add(l); tris.Add(l + 1);
                 }
             }
-            var mesh = new Mesh { name = "WorldMapSea", indexFormat = IndexFormat.UInt32 };
-            mesh.vertices = verts;
-            mesh.uv = uvs;
-            mesh.colors = colors;
-            mesh.triangles = tris;
+            var mesh = new Mesh { name = waterOnlyForCollider ? "WorldMapSeaCollider" : "WorldMapSea", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
@@ -839,14 +855,20 @@ namespace RiverMarch.Editor
         private static VolumeProfile CreateOrUpdateDioramaVolumeProfile()
         {
             const string path = "Assets/Settings/WorldMapDioramaProfile.asset";
-            var existing = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
-            if (existing != null) AssetDatabase.DeleteAsset(path);
-
-            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            AssetDatabase.CreateAsset(profile, path);
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (!profile)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
 
             T AddPersist<T>() where T : VolumeComponent
             {
+                if (profile.TryGet<T>(out var existing) && existing)
+                {
+                    EditorUtility.SetDirty(existing);
+                    return existing;
+                }
                 var comp = profile.Add<T>(true);
                 comp.hideFlags = HideFlags.HideInHierarchy | HideFlags.HideInInspector;
                 AssetDatabase.AddObjectToAsset(comp, profile);
@@ -857,9 +879,9 @@ namespace RiverMarch.Editor
             tm.mode.Override(TonemappingMode.ACES);
 
             var ca = AddPersist<ColorAdjustments>();
-            ca.postExposure.Override(-0.08f);
-            ca.contrast.Override(12f);
-            ca.saturation.Override(4f);
+            ca.postExposure.Override(.06f);
+            ca.contrast.Override(9f);
+            ca.saturation.Override(6f);
 
             var st = AddPersist<SplitToning>();
             st.shadows.Override(new Color(0.45f, 0.52f, 0.62f, 1f));
@@ -867,7 +889,7 @@ namespace RiverMarch.Editor
             st.balance.Override(-12f);
 
             var vig = AddPersist<Vignette>();
-            vig.intensity.Override(0.14f);
+            vig.intensity.Override(.08f);
             vig.smoothness.Override(0.38f);
 
             var bloom = AddPersist<Bloom>();
@@ -1003,20 +1025,20 @@ namespace RiverMarch.Editor
                         Vector3 bankB = pts[bB];
                         Vector3 mid = (bankA + bankB) * 0.5f;
                         float span = Vector2.Distance(new Vector2(bankA.x, bankA.z), new Vector2(bankB.x, bankB.z));
-                        if (span >= 0.85f && span <= 9.5f)
+                        if (span >= 0.70f && span <= 18.0f)
                         {
                             bool nearCity = false;
                             Vector2 mm = (mapPts[bA] + mapPts[bB]) * 0.5f;
                             for (int ci = 0; ci < c.cities.Count; ci++)
                             {
-                                if (CampaignRules.Distance(mm.x, mm.y, c.cities[ci].x, c.cities[ci].y) < 34f)
+                                if (CampaignRules.Distance(mm.x, mm.y, c.cities[ci].x, c.cities[ci].y) < 14f)
                                 { nearCity = true; break; }
                             }
                             bool dup = false;
                             for (int e = 0; e < bridgeSpans.Count; e++)
                             {
                                 Vector3 em = (bridgeSpans[e].a + bridgeSpans[e].b) * 0.5f;
-                                if ((em - mid).sqrMagnitude < 16f) { dup = true; break; }
+                                if ((em - mid).sqrMagnitude < 9f) { dup = true; break; }
                             }
                             if (!dup && !nearCity)
                             {
@@ -1044,6 +1066,7 @@ namespace RiverMarch.Editor
             CampaignState initial = CampaignRules.CreateInitialCampaign(0);
             Mesh reliefMesh = SaveMesh(BuildWorldMapReliefMesh(initial), $"{MeshDir}/WorldMapRelief.asset");
             Mesh seaMesh = SaveMesh(BuildWorldMapSeaMesh(), $"{MeshDir}/WorldMapSea.asset");
+            Mesh seaColMesh = SaveMesh(BuildWorldMapSeaColliderMesh(), $"{MeshDir}/WorldMapSeaCollider.asset");
             VolumeProfile dioramaProfile = CreateOrUpdateDioramaVolumeProfile();
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
@@ -1079,7 +1102,8 @@ namespace RiverMarch.Editor
                         {
                             float u = x / (float)cw;
                             float c1 = srcTex.GetPixelBilinear(u, v).r;
-                            float c2 = srcTex.GetPixelBilinear(u * 1.6f + 0.37f, v * 1.6f + 0.19f).r;
+                            // Both octaves must tile across the cookie boundary as it scrolls.
+                            float c2 = srcTex.GetPixelBilinear(u * 2f + 0.37f, v * 2f + 0.19f).r;
                             float cloud = Mathf.Clamp01(c1 * 0.68f + c2 * 0.32f);
                             float t = Mathf.Clamp01((cloud - 0.34f) / 0.40f);
                             float mask = t * t * (3f - 2f * t);
@@ -1229,7 +1253,7 @@ namespace RiverMarch.Editor
             smr.shadowCastingMode = ShadowCastingMode.Off;
             smr.receiveShadows = false;
             var seaCol = seaGo.AddComponent<MeshCollider>();
-            seaCol.sharedMesh = seaMesh;
+            seaCol.sharedMesh = seaColMesh;
             var seaNavMod = seaGo.AddComponent<NavMeshModifier>();
             seaNavMod.overrideArea = true;
             seaNavMod.area = 1; // Not Walkable!
@@ -1288,7 +1312,7 @@ namespace RiverMarch.Editor
                     Vector2 mp0 = (1-t0)*(1-t0)*p0 + 2*(1-t0)*t0*p1 + t0*t0*p2;
                     Vector2 mp1 = (1-t1)*(1-t1)*p0 + 2*(1-t1)*t1*p1 + t1*t1*p2;
                     Vector2 mid = (mp0 + mp1) * 0.5f;
-                    if (CampaignReliefMath.WaterSdf(mid.x, mid.y) < 3.5f) continue;
+                    if (CampaignReliefMath.WaterSdf(mid.x, mid.y) < 0.5f) continue;
                     Vector3 w0 = new(CampaignReliefMath.ToWorldX(mp0.x), 0f, CampaignReliefMath.ToWorldZ(mp0.y));
                     Vector3 w1 = new(CampaignReliefMath.ToWorldX(mp1.x), 0f, CampaignReliefMath.ToWorldZ(mp1.y));
                     Vector3 d = w1 - w0;
@@ -1301,11 +1325,11 @@ namespace RiverMarch.Editor
                     mvGo.transform.position = wc;
                     mvGo.transform.rotation = Quaternion.LookRotation(d / len);
                     var mv = mvGo.AddComponent<NavMeshModifierVolume>();
-                    mv.size = new Vector3(1.45f, 3.2f, len + 0.8f);
-                    mv.area = 3; // Road (Cost = 0.45)
+                    mv.size = new Vector3(1.85f, 3.6f, len + 1.2f);
+                    mv.area = 3; // Road (Cost = 0.72)
                 }
             }
-            Debug.Log($"[WorldMapNav] Placed {roadVolCount} Road NavMeshModifierVolumes (Area 3, Cost=0.45).");
+            Debug.Log($"[WorldMapNav] Placed {roadVolCount} Road NavMeshModifierVolumes (Area 3, Cost=0.72).");
 
             // Load selectively extracted CC0 assets (preserving 100% original Synty palettes!)
             WorldMapCC0Bank cc0 = WorldMapCC0Bank.Load();
@@ -1348,21 +1372,31 @@ namespace RiverMarch.Editor
                     // Exclude decorative bridge handrails from NavMesh baking
                     var visMod = placed.AddComponent<NavMeshModifier>();
                     visMod.ignoreFromBuild = true;
-                    // Flat smooth bridge deck extending >= 1.6m into BOTH dry banks (Area 4 = Bridge!)
-                    if (WorldMapCC0Bank.TryComputeBounds(placed, out Bounds bb))
-                    {
-                        var deck = new GameObject("BridgeWalkDeck_" + bi);
-                        deck.transform.SetParent(bridgesRoot, false);
-                        Vector3 bdir = sp.b - sp.a; bdir.y = 0f;
-                        float deckY = Mathf.Max(sp.a.y, sp.b.y) + 0.04f;
-                        deck.transform.position = new Vector3(bb.center.x, deckY, bb.center.z);
-                        deck.transform.rotation = bdir.sqrMagnitude > 0.01f ? Quaternion.LookRotation(bdir.normalized) : Quaternion.identity;
-                        var bc = deck.AddComponent<BoxCollider>();
-                        bc.size = new Vector3(1.65f, 0.28f, bdir.magnitude + 3.4f); // +1.7m deep into both banks!
-                        var bMod = deck.AddComponent<NavMeshModifier>();
-                        bMod.overrideArea = true;
-                        bMod.area = 4; // Bridge (Walkable!)
-                    }
+                    // Wide, flush bank-to-bank NavMesh deck pitched smoothly from true Bank A to true Bank B (Area 4 = Bridge!)
+                    // Keep deckTopY >= 0.52m (well above WorldMapSea y=0.16m voxel merge zone) & anchor 3.2m onto both dry banks!
+                    var deck = new GameObject("BridgeWalkDeck_" + bi);
+                    deck.transform.SetParent(bridgesRoot, false);
+                    Vector3 bdirFlat = sp.b - sp.a; bdirFlat.y = 0f;
+                    float flatLen = bdirFlat.magnitude;
+                    Vector3 fwdFlat = flatLen > 0.01f ? (bdirFlat / flatLen) : Vector3.forward;
+                    Vector3 anchorA = new(sp.a.x - fwdFlat.x * 3.2f, 0f, sp.a.z - fwdFlat.z * 3.2f);
+                    Vector3 anchorB = new(sp.b.x + fwdFlat.x * 3.2f, 0f, sp.b.z + fwdFlat.z * 3.2f);
+                    float gyA = Mathf.Max(0.52f, SampleTerrainY(initial, rcol, anchorA.x, anchorA.z) + 0.06f);
+                    float gyB = Mathf.Max(0.52f, SampleTerrainY(initial, rcol, anchorB.x, anchorB.z) + 0.06f);
+                    anchorA.y = gyA;
+                    anchorB.y = gyB;
+                    Vector3 span3D = anchorB - anchorA;
+                    float len3D = Mathf.Max(1f, span3D.magnitude);
+                    Vector3 mid3D = (anchorA + anchorB) * 0.5f;
+                    const float deckThickness = 0.24f;
+                    Quaternion deckRot = span3D.sqrMagnitude > 0.001f ? Quaternion.LookRotation(span3D / len3D, Vector3.up) : Quaternion.identity;
+                    deck.transform.rotation = deckRot;
+                    deck.transform.position = mid3D - (deckRot * Vector3.up) * (deckThickness * 0.5f);
+                    var bc = deck.AddComponent<BoxCollider>();
+                    bc.size = new Vector3(2.80f, deckThickness, len3D);
+                    var bMod = deck.AddComponent<NavMeshModifier>();
+                    bMod.overrideArea = true;
+                    bMod.area = 4; // Bridge (Cost = 0.70, Walkable!)
                     bridgesPlaced++;
                 }
             }
@@ -1741,24 +1775,81 @@ namespace RiverMarch.Editor
             cso.FindProperty("mapView").objectReferenceValue = view;
             cso.ApplyModifiedPropertiesWithoutUndo();
 
-            // Bake precision WorldMap NavMeshSurface (Voxel 0.22, Road Cost=0.45, Bridge Walkable, Water Not Walkable!)
+            // Exclude purely decorative settlements, trees, rocks, and rural props from carving holes into WorldMap NavMesh!
+            citiesRoot.gameObject.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+            decorRoot.gameObject.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+            propsRoot.gameObject.AddComponent<NavMeshModifier>().ignoreFromBuild = true;
+
+            // Bake precision WorldMap NavMeshSurface (Voxel 0.20, agentRadius=0.28, Road=0.72, Bridge=0.70, Water Not Walkable!)
             Physics.SyncTransforms();
             var navSurface = reliefGo.AddComponent<NavMeshSurface>();
             navSurface.collectObjects = CollectObjects.All;
             navSurface.useGeometry = UnityEngine.AI.NavMeshCollectGeometry.PhysicsColliders;
             navSurface.overrideVoxelSize = true;
-            navSurface.voxelSize = 0.22f;
+            navSurface.voxelSize = 0.20f;
             navSurface.overrideTileSize = true;
             navSurface.tileSize = 256;
             navSurface.defaultArea = 0;
             navSurface.BuildNavMesh();
-            Debug.Log($"[WorldMapNav] Baked precision NavMeshSurface (voxel=0.22, data={(navSurface.navMeshData != null ? navSurface.navMeshData.sourceBounds.ToString() : "null")}).");
+            Debug.Log($"[WorldMapNav] Baked precision NavMeshSurface (voxel=0.20, bridges={bridgesPlaced}, data={(navSurface.navMeshData != null ? navSurface.navMeshData.sourceBounds.ToString() : "null")}).");
 
-            // Automated self-test: confirm cross-river paths succeed & detour strictly across bridges!
+            // Automated self-test 1: Verify EVERY single bridge connects Bank A <-> Bank B directly without huge detour!
+            int bridgesOk = 0;
+            for (int bi = 0; bi < bridgeSpans.Count; bi++)
+            {
+                var sp = bridgeSpans[bi];
+                Vector3 dir = sp.b - sp.a; dir.y = 0f;
+                if (dir.sqrMagnitude < 0.01f) continue;
+                dir.Normalize();
+                Vector3 testA = new(sp.a.x - dir.x * 1.4f, SampleTerrainY(initial, rcol, sp.a.x - dir.x * 1.4f, sp.a.z - dir.z * 1.4f), sp.a.z - dir.z * 1.4f);
+                Vector3 testB = new(sp.b.x + dir.x * 1.4f, SampleTerrainY(initial, rcol, sp.b.x + dir.x * 1.4f, sp.b.z + dir.z * 1.4f), sp.b.z + dir.z * 1.4f);
+                bool hasA = UnityEngine.AI.NavMesh.SamplePosition(testA, out var ha, 4f, UnityEngine.AI.NavMesh.AllAreas);
+                bool hasB = UnityEngine.AI.NavMesh.SamplePosition(testB, out var hb, 4f, UnityEngine.AI.NavMesh.AllAreas);
+                var bp = new UnityEngine.AI.NavMeshPath();
+                bool ok = hasA && hasB && UnityEngine.AI.NavMesh.CalculatePath(ha.position, hb.position, UnityEngine.AI.NavMesh.AllAreas, bp)
+                    && bp.status == UnityEngine.AI.NavMeshPathStatus.PathComplete;
+                float len = 0f;
+                for (int k = 1; k < bp.corners.Length; k++) len += Vector3.Distance(bp.corners[k - 1], bp.corners[k]);
+                float straight = hasA && hasB ? Vector3.Distance(ha.position, hb.position) : 99f;
+                float ratio = len / Mathf.Max(0.1f, straight);
+                if (ok && ratio <= 1.45f) bridgesOk++;
+                else Debug.LogWarning($"[WorldMapNavTest] Bridge_{bi} WARN: ok={ok} status={bp.status} straight={straight:F1}m routed={len:F1}m ratio={ratio:F2}x spA={sp.a} spB={sp.b} testA={testA}(sdf={CampaignReliefMath.WaterSdf(CampaignReliefMath.ToMapX(testA.x), CampaignReliefMath.ToMapY(testA.z)):F1}) testB={testB}(sdf={CampaignReliefMath.WaterSdf(CampaignReliefMath.ToMapX(testB.x), CampaignReliefMath.ToMapY(testB.z)):F1}) ha={ha.position} hb={hb.position}");
+            }
+            Debug.Log($"[WorldMapNavTest] BridgesDirectPass={bridgesOk}/{bridgeSpans.Count}");
+
+            // Automated self-test 2: Verify ALL 32 cities can route to city 0 with PathComplete!
+            int citiesConnected = 0;
+            Vector3 hubW = new(CampaignReliefMath.ToWorldX(initial.cities[0].x), SampleTerrainY(initial, rcol, CampaignReliefMath.ToWorldX(initial.cities[0].x), CampaignReliefMath.ToWorldZ(initial.cities[0].y)), CampaignReliefMath.ToWorldZ(initial.cities[0].y));
+            if (UnityEngine.AI.NavMesh.SamplePosition(hubW, out var hubHit, 8f, UnityEngine.AI.NavMesh.AllAreas))
+            {
+                for (int ci = 0; ci < initial.cities.Count; ci++)
+                {
+                    CityData ct = initial.cities[ci];
+                    float wx = CampaignReliefMath.ToWorldX(ct.x);
+                    float wz = CampaignReliefMath.ToWorldZ(ct.y);
+                    Vector3 cw = new(wx, SampleTerrainY(initial, rcol, wx, wz), wz);
+                    var cp = new UnityEngine.AI.NavMeshPath();
+                    if (UnityEngine.AI.NavMesh.SamplePosition(cw, out var ch, 8f, UnityEngine.AI.NavMesh.AllAreas)
+                        && UnityEngine.AI.NavMesh.CalculatePath(hubHit.position, ch.position, UnityEngine.AI.NavMesh.AllAreas, cp)
+                        && cp.status == UnityEngine.AI.NavMeshPathStatus.PathComplete)
+                    {
+                        citiesConnected++;
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"[WorldMapNavTest] City DISCONNECTED: {ct.id} ({ct.name}) status={cp.status}");
+                    }
+                }
+            }
+            Debug.Log($"[WorldMapNavTest] CitiesConnected={citiesConnected}/{initial.cities.Count}");
+
+            // Automated self-test 3: Cross-river & bridge routing check
             void VerifyCrossing(string label, float x0, float y0, float x1, float y1)
             {
-                Vector3 a = new(CampaignReliefMath.ToWorldX(x0), 0.6f, CampaignReliefMath.ToWorldZ(y0));
-                Vector3 b = new(CampaignReliefMath.ToWorldX(x1), 0.6f, CampaignReliefMath.ToWorldZ(y1));
+                float wx0 = CampaignReliefMath.ToWorldX(x0), wz0 = CampaignReliefMath.ToWorldZ(y0);
+                float wx1 = CampaignReliefMath.ToWorldX(x1), wz1 = CampaignReliefMath.ToWorldZ(y1);
+                Vector3 a = new(wx0, SampleTerrainY(initial, rcol, wx0, wz0), wz0);
+                Vector3 b = new(wx1, SampleTerrainY(initial, rcol, wx1, wz1), wz1);
                 UnityEngine.AI.NavMesh.SamplePosition(a, out var ha, 8f, UnityEngine.AI.NavMesh.AllAreas);
                 UnityEngine.AI.NavMesh.SamplePosition(b, out var hb, 8f, UnityEngine.AI.NavMesh.AllAreas);
                 var path = new UnityEngine.AI.NavMeshPath();
@@ -1771,6 +1862,29 @@ namespace RiverMarch.Editor
             VerifyCrossing("NorthRiverCrossing", 1060f, 515f, 1120f, 300f);
             VerifyCrossing("SouthRiverCrossing", 1280f, 640f, 1200f, 786f);
             VerifyCrossing("MidOffRoadBridgeDetour", 980f, 620f, 980f, 840f);
+            VerifyCrossing("CrownholdSWBasinDirect", 860f, 560f, 1020f, 560f);
+
+            // Automated self-test 4: Sweep dry inland plains across the whole continent to confirm ZERO underground-water NavMesh holes!
+            int drySamples = 0, dryWalkable = 0;
+            for (float my = 160f; my <= CampaignConstants.MapHeight - 160f; my += 45f)
+            {
+                for (float mx = 160f; mx <= CampaignConstants.MapWidth - 160f; mx += 45f)
+                {
+                    if (CampaignReliefMath.WaterSdf(mx, my) < 16f) continue;
+                    float wx = CampaignReliefMath.ToWorldX(mx);
+                    float wz = CampaignReliefMath.ToWorldZ(my);
+                    if (!rcol.Raycast(new Ray(new Vector3(wx, 40f, wz), Vector3.down), out var hit, 80f)) continue;
+                    if (hit.normal.y < 0.78f) continue; // skip steep mountain cliff walls
+                    drySamples++;
+                    if (UnityEngine.AI.NavMesh.SamplePosition(hit.point, out var nh, 0.9f, UnityEngine.AI.NavMesh.AllAreas))
+                    {
+                        float hdx = nh.position.x - hit.point.x;
+                        float hdz = nh.position.z - hit.point.z;
+                        if (hdx * hdx + hdz * hdz <= 0.75f * 0.75f) dryWalkable++;
+                    }
+                }
+            }
+            Debug.Log($"[WorldMapNavTest] DryPlainsWalkable={dryWalkable}/{drySamples} ({(100f * dryWalkable / Mathf.Max(1, drySamples)):F1}%)");
 
             DynamicGI.UpdateEnvironment();
             EditorSceneManager.SaveScene(scene, WorldMapScenePath);
@@ -1810,161 +1924,6 @@ namespace RiverMarch.Editor
             sliceSo.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, BattleScenePath);
-        }
-
-        private static void BuildTownStreetScene(GameObject[] generalPrefabs, ArchitectureBank arch, VolumeProfile profile, Material skyMat)
-        {
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            ApplyGoldenHourLighting(profile, skyMat, enableFog: true);
-
-            var env = new GameObject("TownStreetEnv").transform;
-
-            // Stone-paved main street & earthen plaza
-            GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            ground.name = "StreetPaving";
-            ground.transform.SetParent(env, false);
-            ground.transform.position = new Vector3(0f, -0.5f, 4f);
-            ground.transform.localScale = new Vector3(90f, 1f, 110f);
-            Material roadMat = arch.WorldRoad;
-            ground.GetComponent<Renderer>().sharedMaterial = roadMat != null ? roadMat : arch.CityStone;
-
-            GameObject runner = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            runner.name = "StoneAvenue";
-            runner.transform.SetParent(env, false);
-            runner.transform.position = new Vector3(0f, -0.46f, 2f);
-            runner.transform.localScale = new Vector3(8.5f, 1f, 46f);
-            runner.GetComponent<Renderer>().sharedMaterial = arch.CityStone;
-
-            void Place(GameObject prefab, Vector3 pos, float yaw, float scale = 1f)
-            {
-                if (prefab == null) return;
-                GameObject g = (GameObject)PrefabUtility.InstantiatePrefab(prefab, env);
-                g.transform.position = pos;
-                g.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
-                g.transform.localScale = Vector3.one * scale;
-            }
-
-            // South gatehouse, north prefectural hall, flanking walls & street-side shops
-            Place(arch.Gatehouse, new Vector3(0f, 0f, -26.5f), 0f, 0.95f);
-            Place(arch.CityFort, new Vector3(0f, 0f, 25f), 180f, 1.35f);
-            for (float z = -18f; z <= 30f; z += 6f)
-            {
-                Place(arch.Rampart, new Vector3(-20f, 0f, z), 90f, 1.0f);
-                Place(arch.Rampart, new Vector3(20f, 0f, z), -90f, 1.0f);
-            }
-            for (float x = -18f; x <= 18f; x += 6f)
-            {
-                Place(arch.Rampart, new Vector3(x, 0f, 30.5f), 180f, 1.0f);
-            }
-            foreach (float z in new[] { -12f, -4f, 4f, 12f, 19f })
-            {
-                Place(arch.CityHouse, new Vector3(-11.2f, 0f, z), 90f, 1.05f);
-                Place(arch.CityHouse, new Vector3(11.2f, 0f, z), -90f, 1.05f);
-            }
-
-            GameObject brazier = BattleArtBuilder.Scenery("FireBrazier");
-            if (BattleArtBuilder.Available)
-            {
-                Place(BattleArtBuilder.Building("SM_Prop_Market_Stall_01",3.6f), new Vector3(-6f,0,5f),90f,1f);
-                Place(BattleArtBuilder.Building("SM_Prop_Market_Stall_03",3.6f), new Vector3(6f,0,5f),-90f,1f);
-            }
-            GameObject sack = BattleArtBuilder.Scenery("GrainSack");
-            GameObject crate = BattleArtBuilder.Scenery("SupplyCrate");
-            GameObject rack = BattleArtBuilder.Scenery("WeaponRack");
-            GameObject pine = BattleArtBuilder.Scenery("PineTree_A");
-            foreach (float z in new[] { -10f, 0f, 10f, 18f })
-            {
-                Place(brazier, new Vector3(-5.2f, 0f, z), 0f, 1.0f);
-                Place(brazier, new Vector3(5.2f, 0f, z), 0f, 1.0f);
-            }
-            Place(sack, new Vector3(-6.8f, 0f, -7.2f), 20f, 1.25f);
-            Place(crate, new Vector3(-6.8f, 0f, -5.0f), -12f, 1.20f);
-            Place(rack, new Vector3(6.8f, 0f, -6.0f), -90f, 1.25f);
-            Place(pine, new Vector3(-15f, 0f, 24f), 30f, 1.15f);
-            Place(pine, new Vector3(15f, 0f, 24f), 140f, 1.20f);
-
-            // Faction banners lining the avenue
-            var banners = new List<Renderer>();
-            Material timberMat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Env_CampWood.mat");
-            foreach (float z in new[] { -6f, 6f, 16f })
-            {
-                foreach (float sx in new[] { -5.4f, 5.4f })
-                {
-                    var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    pole.transform.SetParent(env, false);
-                    pole.transform.position = new Vector3(sx, 2.4f, z);
-                    pole.transform.localScale = new Vector3(0.10f, 2.4f, 0.10f);
-                    if (timberMat != null) pole.GetComponent<Renderer>().sharedMaterial = timberMat;
-                    var cloth = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    cloth.transform.SetParent(env, false);
-                    cloth.transform.position = new Vector3(sx + (sx < 0 ? 0.55f : -0.55f), 3.9f, z);
-                    cloth.transform.localScale = new Vector3(0.95f, 1.15f, 0.06f);
-                    cloth.GetComponent<Renderer>().sharedMaterial = arch.WorldFlag;
-                    banners.Add(cloth.GetComponent<Renderer>());
-                }
-            }
-
-            // Festival lantern orbs (toggled on when city.festival > 0)
-            var festRoot = new GameObject("FestivalLanterns");
-            festRoot.transform.SetParent(env, false);
-            Material emberMat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Env_Ember.mat");
-            for (float z = -10f; z <= 16f; z += 6.5f)
-            {
-                for (float x = -4.2f; x <= 4.2f; x += 2.8f)
-                {
-                    var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    Object.DestroyImmediate(orb.GetComponent<Collider>());
-                    orb.transform.SetParent(festRoot.transform, false);
-                    orb.transform.position = new Vector3(x, 4.6f - Mathf.Abs(x) * 0.08f, z);
-                    orb.transform.localScale = Vector3.one * 0.42f;
-                    if (emberMat != null) orb.GetComponent<Renderer>().sharedMaterial = emberMat;
-                }
-            }
-            festRoot.SetActive(false);
-
-            var districtRoot = new GameObject("DistrictWard").transform;
-            districtRoot.SetParent(env, false);
-
-            // Preview hero for editor cold-boot capture
-            if (generalPrefabs != null && generalPrefabs.Length > 0 && generalPrefabs[0] != null)
-            {
-                GameObject ph = (GameObject)PrefabUtility.InstantiatePrefab(generalPrefabs[0]);
-                ph.name = "TownPreviewHero";
-                ph.transform.position = new Vector3(0f, 0f, -12f);
-                var anim = ph.GetComponentInChildren<Animator>(true);
-                if (anim != null) { anim.Play("idle", 0, 0f); anim.Update(0f); }
-            }
-
-            Camera cam = Camera.main;
-            if (cam != null)
-            {
-                cam.fieldOfView = 46f;
-                cam.transform.position = new Vector3(0.4f, 4.1f, -19.2f);
-                cam.transform.LookAt(new Vector3(0f, 1.9f, -4f));
-                ConfigureUrpCamera(cam);
-            }
-
-            var ctrlGo = new GameObject("TownStreetController");
-            var ctrl = ctrlGo.AddComponent<TownStreetController>();
-            var tso = new SerializedObject(ctrl);
-            tso.FindProperty("streetCamera").objectReferenceValue = cam;
-            if (generalPrefabs != null)
-            {
-                var gp = tso.FindProperty("generalPrefabs");
-                gp.arraySize = generalPrefabs.Length;
-                for (int i = 0; i < generalPrefabs.Length; i++) gp.GetArrayElementAtIndex(i).objectReferenceValue = generalPrefabs[i];
-            }
-            tso.FindProperty("festivalLanternRoot").objectReferenceValue = festRoot;
-            var brp = tso.FindProperty("factionBannerRenderers");
-            brp.arraySize = banners.Count;
-            for (int i = 0; i < banners.Count; i++) brp.GetArrayElementAtIndex(i).objectReferenceValue = banners[i];
-            tso.FindProperty("districtPreviewRoot").objectReferenceValue = districtRoot;
-            tso.FindProperty("housePrefab").objectReferenceValue = arch.CityHouse;
-            tso.FindProperty("beaconPrefab").objectReferenceValue = arch.CityBeacon;
-            tso.ApplyModifiedPropertiesWithoutUndo();
-
-            DynamicGI.UpdateEnvironment();
-            EditorSceneManager.SaveScene(scene, TownScenePath);
         }
 
         private static Color Hex(int rgb) =>
@@ -2016,14 +1975,11 @@ namespace RiverMarch.Editor
                 }
             }
 
-            if (File.Exists(TownScenePath))
+            if (File.Exists(CityScenePath))
             {
-                EditorSceneManager.OpenScene(TownScenePath, OpenSceneMode.Single);
+                EditorSceneManager.OpenScene(CityScenePath, OpenSceneMode.Single);
                 DynamicGI.UpdateEnvironment();
-                Object.FindAnyObjectByType<BattlefieldAtmosphere>()?.Apply();
-                var probe = Object.FindAnyObjectByType<ReflectionProbe>();
-                if (probe != null) probe.RenderProbe();
-                RenderSceneWithCanvas(Camera.main, null, "verify_town_street.png");
+                RenderSceneWithCanvas(Camera.main, null, "verify_city_builder.png");
             }
         }
 

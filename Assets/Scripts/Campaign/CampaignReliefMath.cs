@@ -123,7 +123,8 @@ namespace RiverMarch.Campaign
             float spurs = Mathf.PerlinNoise(nx * .043f, ny * .038f + 12f);
             top += valley * Mathf.Clamp01(ridge) * Mathf.SmoothStep(0f, 1f, (channel - 8f) / 24f)
                 * (crest * crest * (12f + spurs * 22f) - 4f);
-            float h = -7f + (Mathf.Max(3f, top) + 7f) * Mathf.Clamp01((channel + 5f) / 12f);
+            // Keep dry inland basins cleanly above sea/shore height (4.8 -> 0.384m) so inland plains never turn into fake sand pits or unwalkable NavMesh holes.
+            float h = -7f + (Mathf.Max(4.8f, top) + 7f) * Mathf.Clamp01((channel + 5f) / 12f);
             return 6f + (h - 6f) * blend;
         }
 

@@ -175,6 +175,8 @@ Shader "RiverMarch/URP_SoldierBAT"
                     alb = ally > .5h
                         ? SAMPLE_TEXTURE2D_GRAD(_AllyOutfit,sampler_AllyOutfit,outfitUV,ddxUV,ddyUV).rgb
                         : SAMPLE_TEXTURE2D_GRAD(_EnemyOutfit,sampler_AllyOutfit,outfitUV,ddxUV,ddyUV).rgb;
+                    // Match close-up UniformBody ApplyFactionTint (14% subtle faction dye) so near/far colors match seamlessly.
+                    alb = lerp(alb, alb * teamCol, 0.14h);
                     mask = 0;
                     msao = half4(0,.13,1,0);
                     nTS = half3(0,0,1);
@@ -209,9 +211,9 @@ Shader "RiverMarch/URP_SoldierBAT"
                 metallic *= (1.0h - mudT * 0.7h);
 
                 float3 nW = normalize(IN.normalWS);
-                float3 tRaw = IN.tangentWS.xyz;
+                float3 tRaw = IN.tangentWS.xyz - nW * dot(IN.tangentWS.xyz, nW);
                 float tLen = dot(tRaw, tRaw);
-                float3 tW = tLen > 0.0001 ? normalize(tRaw - nW * dot(tRaw, nW)) : (abs(nW.x) < 0.9 ? normalize(cross(nW, float3(1, 0, 0))) : normalize(cross(nW, float3(0, 0, 1))));
+                float3 tW = tLen > 0.0001 ? normalize(tRaw) : (abs(nW.x) < 0.9 ? normalize(cross(nW, float3(1, 0, 0))) : normalize(cross(nW, float3(0, 0, 1))));
                 float3 bW = cross(nW, tW) * (IN.tangentWS.w >= 0.0 ? 1.0 : -1.0);
                 half3 nWS = normalize(half3(tW * nTS.x + bW * nTS.y + nW * nTS.z));
                 half3 vWS = half3(GetWorldSpaceNormalizeViewDir(IN.positionWS));
@@ -226,8 +228,9 @@ Shader "RiverMarch/URP_SoldierBAT"
                 half spec = pow(max(saturate(dot(nWS, hDir)), 0.0001h), specPow) * (smoothness * 0.85h);
 
                 half3 rad = mainLight.color * (mainLight.shadowAttenuation * SampleRiverMarchCloudShadow(IN.positionWS));
-                half3 col = (alb * (1.0h - metallic * 0.52h) * 0.34h + F0 * spec) * rad * ndl;
-                col += SampleSH(nWS) * alb * (1.0h - metallic * 0.55h) * ao;
+                half3 col = (alb * (1.0h - metallic * 0.52h) * .52h + F0 * spec) * rad * ndl;
+                half3 fill = max(SampleSH(nWS), half3(.18h,.21h,.27h));
+                col += fill * alb * (1.0h - metallic * 0.55h) * ao;
 
                 half3 rDir = reflect(-vWS, nWS);
                 half3 env = GlossyEnvironmentReflection(rDir, 1.0h - smoothness, ao);

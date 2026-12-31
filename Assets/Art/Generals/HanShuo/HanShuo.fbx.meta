@@ -7,6 +7,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Char_Eye_Brown
+    second: {fileID: 2100000, guid: 3037be69534429f4aa3e2dd079cb5ff4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: HanShuo_Head
+    second: {fileID: 2100000, guid: d4a77f4cef1f76d4eb2763404b9f6ea1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: HanShuo_PBR
     second: {fileID: 2100000, guid: 648062c0c19dc7d47a3f9f1197f3bc2c, type: 2}
   - first:
@@ -792,7 +802,7 @@ ModelImporter:
     maximumMeshLod: -1
     importUVs: -1
     importVertexColors: 1
-    meshOptimizationFlags: -1
+    meshOptimizationFlags: -2
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001

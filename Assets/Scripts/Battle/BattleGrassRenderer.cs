@@ -105,10 +105,11 @@ namespace RiverMarch.Battle
                 float clump = Mathf.PerlinNoise(x * 0.14f + 7.2f, z * 0.14f + 19.8f);
                 if (clump < 0.12f) continue;
 
-                // Taller lush tufts near the creek bank!
-                float bankBoost = h < BattleTerrainHeight.WaterLevel + 0.95f ? 1.45f : 1.0f;
-                float sy = (0.78f + (float)rng.NextDouble() * 0.85f) * bankBoost * (0.82f + clump * 0.42f);
-                float sxz = 1.35f + (float)rng.NextDouble() * 1.25f;
+                // Dry fields sit below waterLevel in several maps. Only reeds on a real bank get extra height.
+                bool bank = BattleTerrainHeight.HasRiverAndBridge && h < BattleTerrainHeight.WaterLevel + .95f;
+                float lane = Mathf.SmoothStep(.68f, 1f, Mathf.InverseLerp(3f, 16f, Mathf.Abs(x)));
+                float sy = (.54f + (float)rng.NextDouble() * .67f) * (.72f + clump * .55f) * (bank ? 1.24f : lane);
+                float sxz = 1.02f + (float)rng.NextDouble() * .92f;
                 float yaw = (float)rng.NextDouble() * 360f;
 
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, Vector3.Lerp(Vector3.up, n, 0.35f)) * Quaternion.Euler(0f, yaw, 0f);

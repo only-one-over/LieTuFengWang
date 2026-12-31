@@ -26,9 +26,20 @@ namespace RiverMarch.Mobile
         {
             MobileQualityTier.Low => "低·省电 30FPS",
             MobileQualityTier.Medium => "中·均衡 60FPS",
-            MobileQualityTier.High => "高·精画 60FPS",
-            _ => "极高·满载 60FPS"
+            MobileQualityTier.High => $"高·精画 {ResolveTargetFps(MobileQualityTier.High)}FPS",
+            _ => $"极高·满载 {ResolveTargetFps(MobileQualityTier.Ultra)}FPS"
         };
+
+        public static int ResolveTargetFps(MobileQualityTier tier)
+        {
+            if (tier == MobileQualityTier.Low) return 30;
+            if (tier == MobileQualityTier.Medium) return 60;
+            double hz = Screen.currentResolution.refreshRateRatio.value;
+            int displayHz = hz >= 55.0 ? Mathf.Clamp(Mathf.RoundToInt((float)hz), 60, 120) : 60;
+            return tier == MobileQualityTier.High
+                ? Mathf.Clamp(displayHz, 60, 90)
+                : displayHz;
+        }
 
         private void Awake()
         {
@@ -48,6 +59,20 @@ namespace RiverMarch.Mobile
             return TierLabel;
         }
 
+        public static void ConfigureForgeCamera(Camera camera)
+        {
+            if (!camera) return;
+            // Keep the small equipment thumbnail cameras out of the full-screen AA pass.
+            var data = camera.GetUniversalAdditionalCameraData();
+            var tier = (MobileQualityTier)PlayerPrefs.GetInt(PrefKey, (int)MobileQualityTier.High);
+            data.renderPostProcessing = true;
+            data.antialiasing = tier == MobileQualityTier.Low
+                ? AntialiasingMode.FastApproximateAntialiasing
+                : AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasingQuality = AntialiasingQuality.High;
+            camera.backgroundColor = new Color(.075f, .104f, .119f);
+        }
+
         public void ApplyTier(MobileQualityTier tier)
         {
             currentTier = tier;
@@ -58,31 +83,34 @@ namespace RiverMarch.Mobile
             int targetFps;
             int msaa;
 
-            bool isWorldMap = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "WorldMap";
+            string sceneName = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            bool isWorldMap = sceneName == "WorldMap";
+            bool isCityScene = sceneName == "CityBuilder" ||
+                (sceneName == "MobileBattleSlice" && RiverMarch.Battle.BattleTerrainHeight.WallBoxes.Count > 0);
             switch (tier)
             {
                 case MobileQualityTier.Low:
-                    targetFps = 30;
-                    renderScale = 0.80f;
-                    shadowDist = isWorldMap ? 70f : 24f;
+                    targetFps = ResolveTargetFps(MobileQualityTier.Low);
+                    renderScale = 0.78f;
+                    shadowDist = isWorldMap ? 70f : (isCityScene ? 60f : 24f);
                     msaa = 1;
                     break;
                 case MobileQualityTier.Medium:
-                    targetFps = 60;
-                    renderScale = 0.92f;
-                    shadowDist = isWorldMap ? 120f : 40f;
+                    targetFps = ResolveTargetFps(MobileQualityTier.Medium);
+                    renderScale = 0.88f;
+                    shadowDist = isWorldMap ? 120f : (isCityScene ? 95f : 40f);
                     msaa = 1;
                     break;
                 case MobileQualityTier.High:
-                    targetFps = 60;
-                    renderScale = Application.isMobilePlatform ? 0.99f : 1.0f;
-                    shadowDist = isWorldMap ? 175f : 58f;
+                    targetFps = ResolveTargetFps(MobileQualityTier.High);
+                    renderScale = 1.0f;
+                    shadowDist = isWorldMap ? 175f : (isCityScene ? 120f : 58f);
                     msaa = 1;
                     break;
                 default:
-                    targetFps = 60;
-                    renderScale = Application.isMobilePlatform ? 0.99f : 1.0f;
-                    shadowDist = isWorldMap ? 220f : 76f;
+                    targetFps = ResolveTargetFps(MobileQualityTier.Ultra);
+                    renderScale = 1.0f;
+                    shadowDist = isWorldMap ? 220f : (isCityScene ? 135f : 76f);
                     msaa = 1;
                     break;
             }
@@ -92,12 +120,12 @@ namespace RiverMarch.Mobile
             if (camera && camera.TryGetComponent<UniversalAdditionalCameraData>(out var data))
             {
                 data.renderPostProcessing = true;
-                // Keep TAA on desktop High/Ultra; use crisp SMAA on mobile to stay sharp & avoid Vulkan TAA artifacts.
+                // Tactical cameras can jump or switch projection. Do not carry a stale TAA history across them.
                 data.antialiasing = tier switch
                 {
                     MobileQualityTier.Low => AntialiasingMode.FastApproximateAntialiasing,
                     MobileQualityTier.Medium => AntialiasingMode.SubpixelMorphologicalAntiAliasing,
-                    _ => Application.isMobilePlatform
+                    _ => Application.isMobilePlatform || isCityScene || isWorldMap
                         ? AntialiasingMode.SubpixelMorphologicalAntiAliasing
                         : AntialiasingMode.TemporalAntiAliasing
                 };
@@ -106,11 +134,11 @@ namespace RiverMarch.Mobile
                 {
                     ref var taa = ref data.taaSettings;
                     taa.quality = tier == MobileQualityTier.Ultra ? TemporalAAQuality.VeryHigh : TemporalAAQuality.High;
-                    taa.baseBlendFactor = 0.82f;
+                    taa.baseBlendFactor = 0.74f;
                     taa.jitterScale = 1.0f;
                     taa.mipBias = 0.0f;
                     taa.varianceClampScale = 0.85f;
-                    taa.contrastAdaptiveSharpening = tier == MobileQualityTier.Ultra ? 0.60f : 0.55f;
+                    taa.contrastAdaptiveSharpening = tier == MobileQualityTier.Ultra ? 0.46f : 0.40f;
                 }
             }
 
@@ -118,6 +146,8 @@ namespace RiverMarch.Mobile
             {
                 urp.renderScale = renderScale;
                 urp.shadowDistance = shadowDist;
+                urp.shadowDepthBias = RiverMarch.City.CityLightingPreset.ShadowDepthBias;
+                urp.shadowNormalBias = RiverMarch.City.CityLightingPreset.ShadowNormalBias;
                 urp.msaaSampleCount = msaa;
                 urp.shadowCascadeCount = tier switch
                 {
@@ -128,6 +158,7 @@ namespace RiverMarch.Mobile
                 };
                 urp.supportsCameraDepthTexture = tier >= MobileQualityTier.Medium;
                 urp.supportsCameraOpaqueTexture = tier >= MobileQualityTier.High;
+                ApplyRendererFeatureQuality(urp, tier);
             }
 
             ApplyVolumeTierOverrides(tier);
@@ -135,21 +166,51 @@ namespace RiverMarch.Mobile
             OnTierChanged?.Invoke(tier);
         }
 
+        private static void ApplyRendererFeatureQuality(UniversalRenderPipelineAsset urp, MobileQualityTier tier)
+        {
+            // Disable full-screen SSAO on Low/Medium mobile tiers to avoid expensive Depth Prepass + TBDR bandwidth waste.
+            bool enableSsao = Application.isMobilePlatform
+                ? tier >= MobileQualityTier.High
+                : tier >= MobileQualityTier.Medium;
+            var dataList = urp.rendererDataList;
+            for (int i = 0; i < dataList.Length; i++)
+            {
+                var data = dataList[i];
+                if (data == null || data.rendererFeatures == null) continue;
+                var features = data.rendererFeatures;
+                for (int f = 0; f < features.Count; f++)
+                {
+                    var feat = features[f];
+                    if (feat == null) continue;
+                    if (feat.GetType().Name.IndexOf("ScreenSpaceAmbientOcclusion", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        if (feat.isActive != enableSsao) feat.SetActive(enableSsao);
+                    }
+                }
+            }
+        }
+
         private static void ApplyVolumeTierOverrides(MobileQualityTier tier)
         {
             var volumes = FindObjectsByType<Volume>();
-            Volume globalVol = null;
             for (int i = 0; i < volumes.Length; i++)
             {
-                if (volumes[i] != null && volumes[i].isGlobal && volumes[i].profile != null)
-                {
-                    globalVol = volumes[i];
-                    break;
-                }
+                var volume = volumes[i];
+                if (volume && volume.isGlobal && volume.sharedProfile)
+                    ApplyProfileQuality(volume.profile, tier);
             }
-            if (globalVol == null) return;
+        }
 
-            var profile = globalVol.profile;
+        private static void ApplyProfileQuality(VolumeProfile profile, MobileQualityTier tier)
+        {
+            if (profile.TryGet<Bloom>(out var bloom))
+            {
+                bloom.active = tier != MobileQualityTier.Low;
+                bloom.highQualityFiltering.Override(tier == MobileQualityTier.Ultra ||
+                    (!Application.isMobilePlatform && tier == MobileQualityTier.High));
+            }
+            if (profile.TryGet<ScreenSpaceLensFlare>(out var flare))
+                flare.active = !Application.isMobilePlatform && tier == MobileQualityTier.Ultra;
             if (profile.TryGet<DepthOfField>(out var dof))
             {
                 // Keep Depth of Field off for crisp top-down / tactical clarity.
@@ -159,13 +220,7 @@ namespace RiverMarch.Mobile
 
             if (profile.TryGet<MotionBlur>(out var mb))
             {
-                mb.active = tier >= MobileQualityTier.High;
-                if (tier >= MobileQualityTier.High)
-                {
-                    mb.quality.Override(tier == MobileQualityTier.Ultra ? MotionBlurQuality.High : MotionBlurQuality.Medium);
-                    mb.intensity.Override(0.10f);
-                    mb.clamp.Override(0.02f);
-                }
+                mb.active = false;
             }
 
             if (profile.TryGet<ScreenSpaceReflectionVolumeSettings>(out var ssr))

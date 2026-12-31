@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using RiverMarch.Campaign;
+using RiverMarch.Combat;
 using RiverMarch.Mobile;
 using UnityEngine;
 using UnityEngine.Audio;
@@ -133,6 +134,9 @@ namespace RiverMarch.Audio
             "swing_light", "swing_heavy", "hit_light", "hit_heavy", "hit_kill",
             "hit_cloth", "hit_hide", "hit_armor", "hit_iron", "hit_plates", "hit_shield",
             "block", "parry", "fracture", "charge_ready", "arrow_twang", "arrow_hit", "dash",
+            "blade_pass", "greatblade_pass", "pole_pass", "hammer_pass", "fist_pass", "body_thud", "charge_crash",
+            "bow_draw", "bow_snap", "bolt_snap", "arrow_pass", "arrow_strike", "arrow_soil", "arrow_splash", "arrow_stone",
+            "catapult_release", "boulder_land",
             "step_grass", "step_earth", "step_planks", "step_stone", "step_water",
             "hoof_walk", "hoof_gallop", "horse_neigh", "horse_fall",
             "drum", "horn", "breach", "command", "retreat", "boss_telegraph", "boss_slam", "victory", "defeat",
@@ -1136,7 +1140,7 @@ namespace RiverMarch.Audio
             PlayOnPool(_sfxPool, false, clip, vol, pitch, pitchJitter, 0.07f, priority, key, pos, minDist, maxDist);
         }
 
-        private void PlayHeroChannel(AudioSource src, AudioClip clip, float vol, ref float baseVolOut)
+        private void PlayHeroChannel(AudioSource src, AudioClip clip, float vol, ref float baseVolOut, float pitch = 1f)
         {
             if (src == null || clip == null || _muted) return;
             float sfxG = _mixer != null ? 1f : SfxGain;
@@ -1150,7 +1154,7 @@ namespace RiverMarch.Audio
             src.clip = clip;
             src.spatialBlend = 0f;
             src.panStereo = 0f;
-            src.pitch = UnityEngine.Random.Range(HeroPitchMin, HeroPitchMax);
+            src.pitch = pitch * UnityEngine.Random.Range(HeroPitchMin, HeroPitchMax);
             baseVolOut = Mathf.Clamp01(vol);
             src.volume = finalVol;
             src.Play();
@@ -1220,20 +1224,46 @@ namespace RiverMarch.Audio
 
         // -------------------- Combat, Horse & Siege Cues --------------------
 
-        /// <summary>Hero high-priority whoosh channel (single clean voice, pitch 0.94..1.08).</summary>
-        public void PlaySwing(bool heavy)
+        private AudioClip PickCue(string key, string fallback)
         {
-            AudioClip clip;
-            if (heavy)
+            if (TryPickCustom(key, out var clip)) return clip;
+            return TryPickCustom(fallback, out clip) ? clip : PickProcedural(fallback);
+        }
+
+        public void PlaySwing(bool heavy) => PlaySwing(StrikeKind.Blade, heavy);
+
+        private static string SwingCue(StrikeKind kind, bool heavy)
+        {
+            return kind switch
             {
-                clip = TryPickCustom("swing_heavy", out AudioClip c) ? c : (PickProcedural("swing_heavy") ?? GetLegacy("swish"));
-                PlayHeroChannel(_heroSwingSrc, clip, 0.56f, ref _heroSwingBaseVol);
-            }
-            else
-            {
-                clip = TryPickCustom("swing_light", out AudioClip cl) ? cl : (PickProcedural("swing_light") ?? GetLegacy("swish"));
-                PlayHeroChannel(_heroSwingSrc, clip, 0.44f, ref _heroSwingBaseVol);
-            }
+                StrikeKind.Fist => "fist_pass",
+                StrikeKind.Hammer => "hammer_pass",
+                StrikeKind.Polearm => "pole_pass",
+                StrikeKind.GreatBlade or StrikeKind.Axe => "greatblade_pass",
+                _ => heavy ? "greatblade_pass" : "blade_pass"
+            };
+        }
+
+        internal void PlaySwing(StrikeKind kind, bool heavy)
+        {
+            string key = SwingCue(kind, heavy);
+            var clip = PickCue(key, heavy ? "swing_heavy" : "swing_light") ?? GetLegacy("swish");
+            float volume = kind == StrikeKind.Fist ? 0.32f : heavy ? 0.53f : 0.42f;
+            PlayHeroChannel(_heroSwingSrc, clip, volume, ref _heroSwingBaseVol, heavy ? 0.91f : 1f);
+        }
+
+        // For a threat at arm's reach, pan around the player rather than the chase camera.
+        private static Vector3 NearPlayer(Vector3 source, Vector3 player)
+        {
+            var cam = Camera.main;
+            return cam ? cam.transform.position + (source - player) : source;
+        }
+
+        internal void PlayIncomingSwing(StrikeKind kind, Vector3 source, Vector3 player)
+        {
+            if (_overviewDuck || (source - player).sqrMagnitude > 25f) return;
+            string key = SwingCue(kind, false);
+            PlayAiSfx(PickCue(key, "swing_light"), .29f, 1.04f, .06f, key, NearPlayer(source, player));
         }
 
         /// <summary>Hero high-priority compound impact channel (single voice per swing, pitch 0.94..1.08).</summary>
@@ -1259,9 +1289,8 @@ namespace RiverMarch.Audio
             PlayHeroChannel(_heroHitSrc, clip, vol, ref _heroHitBaseVol);
         }
 
-        public void PlayMaterialHit(ArmorTier armor, bool blocked, bool shield, Vector3? worldPos = null)
+        private AudioClip PickMaterial(ArmorTier armor, bool blocked, bool shield, out string customKey)
         {
-            string customKey;
             string legacyKey;
             if (blocked)
             {
@@ -1274,11 +1303,20 @@ namespace RiverMarch.Audio
                 {
                     case ArmorTier.Cloth: customKey = "hit_cloth"; legacyKey = "cloth"; break;
                     case ArmorTier.Hide: customKey = "hit_hide"; legacyKey = "hide"; break;
-                    case ArmorTier.Plates: customKey = "hit_plates"; legacyKey = UnityEngine.Random.value < 0.45f ? "iron" : "plates"; break;
+                    case ArmorTier.Plates:
+                        bool iron = UnityEngine.Random.value < .35f;
+                        customKey = iron && _customPools.ContainsKey("hit_iron") ? "hit_iron" : "hit_plates";
+                        legacyKey = iron ? "iron" : "plates";
+                        break;
                     default: customKey = "hit_armor"; legacyKey = "armor"; break;
                 }
             }
-            AudioClip clip = TryPickCustom(customKey, out AudioClip cc) ? cc : GetLegacy(legacyKey);
+            return TryPickCustom(customKey, out AudioClip cc) ? cc : GetLegacy(legacyKey);
+        }
+
+        public void PlayMaterialHit(ArmorTier armor, bool blocked, bool shield, Vector3? worldPos = null)
+        {
+            AudioClip clip = PickMaterial(armor, blocked, shield, out string customKey);
             if (clip == null) return;
             if (worldPos.HasValue)
             {
@@ -1287,6 +1325,55 @@ namespace RiverMarch.Audio
             }
             if (!CheckCooldown("mat_hit", 0.06f)) return;
             PlaySfx(clip, blocked ? 0.34f : 0.24f, 1.0f, 0.07f, 92, customKey);
+        }
+
+        internal void PlayContact(in CombatContact hit, Vector3? backgroundPos = null)
+        {
+            bool defended = hit.Guard != BlockResult.None;
+            bool arrow = hit.IsProjectile;
+            bool charge = hit.Kind == StrikeKind.Charge;
+            if (backgroundPos.HasValue)
+            {
+                // AI gets just one spatial voice, never the player's hit channel.
+                if (!defended && (charge || (arrow && !hit.HardSurface)))
+                {
+                    string key = charge ? "charge_crash" : "arrow_strike";
+                    PlayAiSfx(PickCue(key, charge ? "hit_heavy" : "arrow_hit"), charge ? .31f : .24f,
+                        1f, .07f, key, backgroundPos);
+                }
+                else PlayMaterialHit(hit.Armor, defended, hit.Shield, backgroundPos);
+                return;
+            }
+
+            // Piercing volleys and a mounted sweep can land simultaneous hits.
+            // Give them a short pooled transient without interrupting the hero's melee or parry.
+            if (arrow || charge)
+            {
+                string key = charge ? "charge_crash" : "arrow_strike";
+                if (!CheckCooldown(key, charge ? .13f : .085f)) return;
+                var clip = PickCue(key, charge ? "hit_heavy" : "arrow_hit");
+                PlaySfx(clip, charge ? .63f : .52f, charge ? .89f : 1f, .045f, 65, key);
+                if (hit.HardSurface) PlayMaterialHit(hit.Armor, defended, hit.Shield);
+            }
+            else if (defended)
+            {
+                var guard = PickMaterial(hit.Armor, true, hit.Shield, out _) ?? PickProcedural("block");
+                PlayHeroChannel(_heroHitSrc, guard, hit.Shield ? .40f : .51f, ref _heroHitBaseVol);
+            }
+            else
+            {
+                bool blunt = hit.Kind is StrikeKind.Fist or StrikeKind.Hammer;
+                if (blunt || hit.HardSurface || (hit.Heavy && !hit.Lethal))
+                {
+                    var body = PickCue("body_thud", hit.Strong ? "hit_heavy" : "hit_light");
+                    PlayHeroChannel(_heroHitSrc, body, hit.Strong ? .64f : .46f, ref _heroHitBaseVol,
+                        hit.Strong ? .82f : 1f);
+                }
+                else PlayHit(hit.Heavy, hit.Lethal);
+
+                if (hit.HardSurface || !blunt) PlayMaterialHit(hit.Armor, false, false);
+            }
+            if (hit.Guard == BlockResult.GuardBreak) PlayFracture();
         }
 
         public void PlayParry(bool perfect)
@@ -1301,10 +1388,10 @@ namespace RiverMarch.Audio
             PlayHeroChannel(_heroHitSrc, b, 0.48f, ref _heroHitBaseVol);
         }
 
-        public void PlayChargeReady()
+        public void PlayChargeReady(bool bow = false)
         {
-            AudioClip c = TryPickCustom("charge_ready", out AudioClip cc) ? cc : PickProcedural("charge_ready");
-            PlaySfx(c, 0.40f, 1.0f, 0.02f, 84, "charge_ready");
+            string key = bow ? "bow_draw" : "charge_ready";
+            PlaySfx(PickCue(key, "charge_ready"), bow ? .34f : .40f, 1f, .02f, 84, key);
         }
 
         public void PlayBackgroundClash(Vector3? worldPos = null)
@@ -1315,21 +1402,43 @@ namespace RiverMarch.Audio
             PlayAiSfx(c, 0.22f, 0.98f, 0.10f, "bg_clash", worldPos);
         }
 
-        public void PlayArrowTwang(Vector3? worldPos = null)
+        public void PlayArrowTwang(Vector3? worldPos = null, bool crossbow = false)
         {
-            AudioClip c = TryPickCustom("arrow_twang", out AudioClip cc) ? cc : PickProcedural("arrow_twang");
+            string key = crossbow ? "bolt_snap" : "bow_snap";
+            AudioClip c = PickCue(key, "arrow_twang");
             if (worldPos.HasValue)
             {
-                PlayAiSfx(c, 0.24f, 1.0f, 0.09f, "arrow_twang", worldPos);
+                PlayAiSfx(c, crossbow ? .31f : .26f, crossbow ? .92f : 1f, .06f, key, worldPos);
                 return;
             }
-            PlaySfx(c, 0.36f, 1.0f, 0.07f, 90, "arrow_twang");
+            PlaySfx(c, .49f, 1f, .05f, 80, key);
         }
 
-        public void PlayArrowHit(Vector3? worldPos = null)
+        public void PlayArrowHit(Vector3? worldPos = null, string surface = null)
         {
-            AudioClip c = TryPickCustom("arrow_hit", out AudioClip cc) ? cc : PickProcedural("arrow_hit");
-            PlayAiSfx(c, 0.24f, 1.0f, 0.09f, "arrow_hit", worldPos);
+            string key = surface switch
+            {
+                "water" => "arrow_splash",
+                "grass" or "earth" => "arrow_soil",
+                "stone" => "arrow_stone",
+                _ => "arrow_hit" // Wood, including bridges.
+            };
+            AudioClip clip = PickCue(key, "arrow_hit");
+            PlayAiSfx(clip, .24f, surface == "water" ? 1.15f : 1f, .08f, key, worldPos);
+        }
+
+        internal void PlayArrowPass(Vector3 position, Vector3 player)
+        {
+            if (_overviewDuck || !CheckCooldown("arrow_pass", .22f)) return;
+            PlaySfx(PickCue("arrow_pass", "swing_light"), .35f, 1.05f, .075f, 78, "arrow_pass", NearPlayer(position, player));
+        }
+
+        internal void PlayCatapult(Vector3 position, bool impact)
+        {
+            string key = impact ? "boulder_land" : "catapult_release";
+            if (!TryComputeSpatial(position, 8f, 42f, out _, out _) || !CheckCooldown(key, .24f)) return;
+            PlaySfx(PickCue(key, impact ? "boss_slam" : "swing_heavy"), impact ? .69f : .44f,
+                impact ? .88f : 1f, .045f, 85, key, position, 8f, 42f);
         }
 
         public void PlayDash()

@@ -141,7 +141,6 @@ namespace RiverMarch.Editor.DelaunayTerrain
             // Inject 5 parallel dense vertex chains along BOTH coast-to-coast rivers (zero dry-land dams across curves!)
             void InjectRiverChain(bool south, float halfWidthNorm, float stepMapX)
             {
-                float normToMapX = CampaignConstants.MapWidth / 1280f;
                 float normToMapY = CampaignConstants.MapHeight / 720f;
                 float[] offsets = { -1.35f, -0.68f, 0f, 0.68f, 1.35f };
                 for (float mx = minX + 12f; mx <= minX + totalW - 12f; mx += stepMapX)

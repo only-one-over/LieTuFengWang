@@ -41,13 +41,14 @@ namespace RiverMarch.Editor
 
         private static readonly string[] LoopKeywords =
         {
-            "Idle", "- Loop", "Ground", "Sprint", "StrafeRun", "Walk01", "Run01", "WeaponHold", "HandsClosed", "Stun01", "- Hold"
+            "Idle", "- Loop", "Ground", "Sprint", "StrafeRun", "Walk01", "Run01", "WeaponHold", "HandsClosed", "Stun01", "- Hold", "ClimbLadder"
         };
 
         private static readonly string[] BaseStates =
         {
             "idle", "walk", "run", "charge", "sprint",
             "strafe_left", "strafe_right", "turn_left", "turn_right",
+            "climb_up", "climb_down", "climb_idle",
             "right", "left", "up", "down", "heavy", "spear_thrust",
             "guard_up", "guard_hit", "dash", "stun",
             "hit_right", "hit_left", "hit_up", "hit_down",
@@ -95,6 +96,9 @@ namespace RiverMarch.Editor
                 ["strafe_right"] = K("HumanM@StrafeRun01_Right"),
                 ["turn_left"] = K("HumanM@Turn01_Left"),
                 ["turn_right"] = K("HumanM@Turn01_Right"),
+                ["climb_up"] = K("HumanM@ClimbLadder01_75 - MoveUp_L"),
+                ["climb_down"] = K("HumanM@ClimbLadder01_75 - MoveDown_L"),
+                ["climb_idle"] = K("HumanM@ClimbLadder01_75 - Idle_L"),
                 ["dash"] = K("HumanM@Dodge01"),
                 ["stun"] = K("HumanM@Stun01"),
                 ["hit_right"] = K("HumanM@CombatDamage01"),

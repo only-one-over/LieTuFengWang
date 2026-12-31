@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using Cysharp.Threading.Tasks;
+using RiverMarch.Mobile;
 using UnityEngine;
 
 namespace RiverMarch.Battle
@@ -18,25 +20,41 @@ namespace RiverMarch.Battle
         private static string DirPath => Path.Combine(Application.persistentDataPath, "HeroPortraits");
         private static string PngPath(int slot) => Path.Combine(DirPath, $"hero_slot_{slot}.png");
         private static string SigPath(int slot) => Path.Combine(DirPath, $"hero_slot_{slot}.sig");
+        private static string NpcPngPath(string key) => Path.Combine(DirPath, $"npc_{SanitizeKey(key)}.png");
+        private static string NpcSigPath(string key) => Path.Combine(DirPath, $"npc_{SanitizeKey(key)}.sig");
+
+        private static string SanitizeKey(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "default";
+            var chars = key.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                char ch = chars[i];
+                if (!char.IsLetterOrDigit(ch) && ch != '_' && ch != '-') chars[i] = '_';
+            }
+            return new string(chars);
+        }
 
         /// <summary>
         /// Loads the cached portrait for the given slot if its saved recipe signature matches;
         /// otherwise renders a fresh 256x256 bust from CustomHero.prefab (or returns null on failure).
         /// Caller owns the returned Texture2D and should Destroy it when disposing UI.
         /// </summary>
-        public static Texture2D LoadOrCapture(int slot = -1, ModularHeroRecipe recipeOverride = null)
+        public static Texture2D LoadOrCapture(int slot = -1, ModularHeroRecipe recipeOverride = null, ModularHeroAppearance sourceHero = null)
         {
             if (slot < 0) slot = ModularHeroPresetLibrary.GetActiveSlot();
             slot = Mathf.Clamp(slot, 0, ModularHeroPresetLibrary.SlotCount - 1);
 
-            ModularHeroRecipe recipe = recipeOverride;
+            ModularHeroRecipe recipe = recipeOverride != null ? recipeOverride.Clone() : null;
             if (recipe == null)
             {
                 var lib = ModularHeroPresetLibrary.Load();
-                recipe = (lib.slots != null && slot < lib.slots.Length && lib.slots[slot] != null)
+                var loaded = (lib.slots != null && slot < lib.slots.Length && lib.slots[slot] != null)
                     ? lib.slots[slot]
                     : ModularHeroRecipe.Load();
+                recipe = loaded != null ? loaded.Clone() : new ModularHeroRecipe();
             }
+            LabGearVisualMap.FillMissingClothing(recipe, null);
             recipe.Clamp();
             string sig = ComputeSignature(recipe);
 
@@ -66,25 +84,85 @@ namespace RiverMarch.Battle
                 }
             }
 
-            // Render fresh bust from CustomHero.prefab
-            GameObject prefab = Resources.Load<GameObject>("ModularHero/CustomHero");
-            if (prefab == null) return null;
+            // Render fresh bust directly from live hero or cached CustomHero prefab (single clone, never double-cloned!)
+            ModularHeroAppearance template = sourceHero;
+            if (template == null)
+            {
+                GameObject prefab = ResourceCache.Load<GameObject>("ModularHero/CustomHero");
+                if (prefab == null) return null;
+                template = prefab.GetComponent<ModularHeroAppearance>();
+                if (template == null) return null;
+            }
+            return CaptureAndSave(template, slot, recipe);
+        }
 
-            GameObject temp = UnityEngine.Object.Instantiate(prefab, StageOrigin, Quaternion.identity);
+        /// <summary>
+        /// Renders or loads a cached 256x256 3D bust wearing the specified Lab/Campaign Outfit
+        /// (armor & boots) on top of baseRecipe WITHOUT modifying the saved CharacterForge preset.
+        /// </summary>
+        public static Texture2D LoadOrCaptureWithOutfit(int slot, ModularHeroRecipe baseRecipe, RiverMarch.Campaign.Outfit outfit)
+        {
+            ModularHeroRecipe effective = baseRecipe != null
+                ? baseRecipe.Clone()
+                : ModularHeroRecipe.Load();
+            if (effective == null) effective = new ModularHeroRecipe();
+            if (outfit != null) LabGearVisualMap.ApplyCombatKitToRecipe(effective, outfit);
+            LabGearVisualMap.FillMissingClothing(effective, outfit);
+            effective.Clamp();
+            return LoadOrCapture(slot, effective);
+        }
+
+        /// <summary>
+        /// Renders or loads a cached 256x256 3D bust portrait for any named Lord or Companion
+        /// (angled slightly left at -20 deg so the NPC naturally faces the player in left/right dialogue).
+        /// Caller owns the returned Texture2D and should Destroy it when disposing UI.
+        /// </summary>
+        public static Texture2D LoadOrCaptureNpc(string cacheKey, ModularHeroRecipe recipe)
+        {
+            if (string.IsNullOrEmpty(cacheKey) || recipe == null) return null;
+            ModularHeroRecipe clamped = recipe.Clone();
+            clamped.Clamp();
+            string sig = ComputeSignature(clamped) + "|npc";
+
+            string png = NpcPngPath(cacheKey);
+            string sigFile = NpcSigPath(cacheKey);
+            if (TryLoadCachedPng(png, sigFile, sig, $"NpcPortrait_{cacheKey}", out Texture2D cached))
+                return cached;
+
+            GameObject prefab = ResourceCache.Load<GameObject>("ModularHero/CustomHero");
+            if (prefab == null) return null;
+            ModularHeroAppearance template = prefab.GetComponent<ModularHeroAppearance>();
+            if (template == null) return null;
+
+            return CaptureBustInternal(template, clamped, png, sigFile, sig, $"NpcPortrait_{cacheKey}", yawAngle: -20f);
+        }
+
+        private static bool TryLoadCachedPng(string png, string sigFile, string expectedSig, string texName, out Texture2D tex)
+        {
+            tex = null;
+            if (!File.Exists(png) || !File.Exists(sigFile)) return false;
             try
             {
-                var app = temp.GetComponent<ModularHeroAppearance>();
-                if (app != null)
+                if (File.ReadAllText(sigFile).Trim() != expectedSig) return false;
+                byte[] bytes = File.ReadAllBytes(png);
+                var loaded = new Texture2D(2, 2, TextureFormat.RGBA32, false)
                 {
-                    app.Apply(recipe);
-                    app.EnsureIdlePose();
+                    name = texName,
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                if (loaded.LoadImage(bytes, false))
+                {
+                    tex = loaded;
+                    return true;
                 }
-                return CaptureAndSave(app, slot, recipe);
+                DestroySafe(loaded);
             }
-            finally
+            catch (Exception)
             {
-                DestroySafe(temp);
+                // Fall through and regenerate cleanly.
             }
+            return false;
         }
 
         /// <summary>
@@ -95,6 +173,27 @@ namespace RiverMarch.Battle
         {
             if (sourceHero == null || recipe == null) return null;
             slot = Mathf.Clamp(slot, 0, ModularHeroPresetLibrary.SlotCount - 1);
+            recipe.Clamp();
+            return CaptureBustInternal(
+                sourceHero,
+                recipe,
+                PngPath(slot),
+                SigPath(slot),
+                ComputeSignature(recipe),
+                $"HeroPortrait_Slot{slot}",
+                yawAngle: 20f);
+        }
+
+        private static Texture2D CaptureBustInternal(
+            ModularHeroAppearance sourceHero,
+            ModularHeroRecipe recipe,
+            string pngPath,
+            string sigPath,
+            string sig,
+            string texName,
+            float yawAngle)
+        {
+            if (sourceHero == null || recipe == null) return null;
             recipe.Clamp();
 
             var stage = new GameObject("__HeroPortraitStage");
@@ -113,7 +212,7 @@ namespace RiverMarch.Battle
             }
 
             // Apply recipe unarmed so raised shields/swords never obscure the hero's face in bust portraits!
-            var portraitRecipe = JsonUtility.FromJson<ModularHeroRecipe>(JsonUtility.ToJson(recipe)) ?? new ModularHeroRecipe();
+            var portraitRecipe = recipe.Clone();
             portraitRecipe.weaponIndex = 0;
             portraitRecipe.shieldIndex = 0;
             portraitRecipe.Clamp();
@@ -185,46 +284,79 @@ namespace RiverMarch.Battle
             camGo.transform.SetParent(stage.transform, false);
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.088f, 0.074f, 0.060f, 1f); // Smoked oak backdrop matching UiSkin 2.0
+            cam.backgroundColor = new Color(0.15f, 0.125f, 0.10f, 1f); // Warm smoked oak studio backdrop
             cam.fieldOfView = 26f;
             cam.nearClipPlane = 0.08f;
             cam.farClipPlane = 20f;
             cam.allowHDR = false;
             float dist = (frameHeight * 0.5f) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            Vector3 viewDir = Quaternion.Euler(4f, 20f, 0f) * fwd;
+            Vector3 viewDir = Quaternion.Euler(4f, yawAngle, 0f) * fwd;
             cam.transform.position = target + viewDir * dist;
             cam.transform.LookAt(target);
 
-            // Key light from front-left, cool rim from behind-right (relative to camera!)
-            AddDirLight(stage.transform, new Color(1.0f, 0.93f, 0.80f), 1.55f, Quaternion.LookRotation(-(Quaternion.Euler(-22f, -32f, 0f) * fwd)));
-            AddDirLight(stage.transform, new Color(0.55f, 0.78f, 0.88f), 0.90f, Quaternion.LookRotation(Quaternion.Euler(14f, 145f, 0f) * fwd));
-            AddDirLight(stage.transform, new Color(0.85f, 0.78f, 0.68f), 0.35f, Quaternion.LookRotation(-fwd));
+            // Temporarily mute existing scene directional lights so URP's single main directional light
+            // is guaranteed to be our studio key light (prevents dark backlit silhouettes in WorldMap/Battle!).
+            Light[] sceneLights = UnityEngine.Object.FindObjectsByType<Light>();
+            var mutedLights = new System.Collections.Generic.List<Light>(4);
+            for (int i = 0; i < sceneLights.Length; i++)
+            {
+                if (sceneLights[i] != null && sceneLights[i].enabled && sceneLights[i].type == LightType.Directional)
+                {
+                    sceneLights[i].enabled = false;
+                    mutedLights.Add(sceneLights[i]);
+                }
+            }
+
+            // Studio 3-point lighting: 1 dedicated Main Directional key from camera front-side + 2 Point fill/rim lights
+            Vector3 camDir = (cam.transform.position - target).normalized;
+            Vector3 keyFrom = Quaternion.Euler(-16f, yawAngle >= 0f ? -24f : 24f, 0f) * camDir;
+            AddDirLight(stage.transform, new Color(1.00f, 0.95f, 0.86f), 2.15f, Quaternion.LookRotation(-keyFrom));
+            Vector3 fillPos = target + (Quaternion.Euler(6f, yawAngle >= 0f ? 42f : -42f, 0f) * camDir) * 2.0f;
+            AddPointLight(stage.transform, fillPos, new Color(0.86f, 0.90f, 0.98f), 7.5f, 8f);
+            Vector3 rimPos = target - camDir * 1.6f + Vector3.up * 0.65f;
+            AddPointLight(stage.transform, rimPos, new Color(1.00f, 0.86f, 0.62f), 8.0f, 8f);
 
             var rt = RenderTexture.GetTemporary(PortraitSize, PortraitSize, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var prev = RenderTexture.active;
-            cam.targetTexture = rt;
-            cam.Render();
-            RenderTexture.active = rt;
-
             var tex = new Texture2D(PortraitSize, PortraitSize, TextureFormat.RGBA32, false)
             {
-                name = $"HeroPortrait_Slot{slot}",
+                name = texName,
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            tex.ReadPixels(new Rect(0, 0, PortraitSize, PortraitSize), 0, 0);
-            tex.Apply();
-
-            cam.targetTexture = null;
-            RenderTexture.active = prev;
-            RenderTexture.ReleaseTemporary(rt);
-            DestroySafe(stage);
+            try
+            {
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, PortraitSize, PortraitSize), 0, 0);
+                tex.Apply();
+            }
+            finally
+            {
+                cam.targetTexture = null;
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+                for (int i = 0; i < mutedLights.Count; i++)
+                    if (mutedLights[i] != null) mutedLights[i].enabled = true;
+                DestroySafe(stage);
+            }
 
             try
             {
-                Directory.CreateDirectory(DirPath);
-                File.WriteAllBytes(PngPath(slot), tex.EncodeToPNG());
-                File.WriteAllText(SigPath(slot), ComputeSignature(recipe));
+                string dir = DirPath;
+                byte[] pngBytes = tex.EncodeToPNG();
+
+                if (Application.isPlaying)
+                {
+                    WritePortraitCacheAsync(dir, pngPath, sigPath, pngBytes, sig).Forget();
+                }
+                else
+                {
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(pngPath, pngBytes);
+                    File.WriteAllText(sigPath, sig);
+                }
             }
             catch (Exception)
             {
@@ -234,8 +366,25 @@ namespace RiverMarch.Battle
             return tex;
         }
 
+        private static async UniTaskVoid WritePortraitCacheAsync(string dir, string pngPath, string sigPath, byte[] pngBytes, string sig)
+        {
+            try
+            {
+                await UniTask.RunOnThreadPool(() =>
+                {
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllBytes(pngPath, pngBytes);
+                    File.WriteAllText(sigPath, sig);
+                });
+            }
+            catch (Exception)
+            {
+                // Non-fatal cache write failure
+            }
+        }
+
         private static string ComputeSignature(ModularHeroRecipe r) =>
-            $"v2|{r.gender}|{r.headIndex}|{r.hairIndex}|{r.beardIndex}|{r.eyebrowIndex}|{r.helmetIndex}|" +
+            $"v3|{r.gender}|{r.headIndex}|{r.hairIndex}|{r.beardIndex}|{r.eyebrowIndex}|{r.helmetIndex}|" +
             $"{r.extraHelmIndex}|{r.torsoIndex}|{r.shoulderIndex}|{r.backIndex}|{r.paletteIndex}|" +
             $"{r.tintIndex}|{r.capeTintIndex}|{(r.heightScale):F2}|{(r.widthScale):F2}";
 
@@ -249,6 +398,19 @@ namespace RiverMarch.Battle
             l.intensity = intensity;
             l.shadows = LightShadows.None;
             go.transform.rotation = rot;
+        }
+
+        private static void AddPointLight(Transform parent, Vector3 pos, Color col, float intensity, float range)
+        {
+            var go = new GameObject("PointLight");
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = col;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
         }
 
         private static void DestroySafe(UnityEngine.Object obj)

@@ -1,0 +1,44 @@
+{
+  "license": "CC0 1.0 Universal (third-party base meshes/targets & PBR textures); project-generated art/portraits listed separately",
+  "third_party_cc0": [
+    {
+      "name": "MakeHuman / MPFB2 hm08 base mesh & East Asian macro morph targets",
+      "license": "CC0 1.0 Universal (assets & exported outputs per MPFB2 LICENSE.md sections C & D; zero GPL/AGPL plugin code used)",
+      "source": "https://github.com/makehumancommunity/mpfb2",
+      "files": [
+        "src/mpfb/data/3dobjs/base.obj",
+        "src/mpfb/data/mesh_metadata/basemesh_vertex_groups.json",
+        "src/mpfb/data/targets/macrodetails/asian-female-young.target.gz",
+        "src/mpfb/data/targets/macrodetails/asian-male-young.target.gz",
+        "src/mpfb/data/targets/macrodetails/asian-male-old.target.gz",
+        "LICENSE.ASSETS.md"
+      ],
+      "local_staging": "Tools/CC0_Human/mh_cc0/ (not shipped in Assets/)"
+    },
+    {
+      "name": "Poly Haven 1K character PBR materials",
+      "license": "CC0 1.0 Public Domain",
+      "source": "https://polyhaven.com",
+      "assets": {
+        "forged_steel": "metal_plate_02",
+        "brushed_iron": "metal_plate (kept on disk; metal_plate_02 used on weapons to avoid diamond tread)",
+        "worn_leather": "brown_leather",
+        "woven_linen": "fabric_pattern_07 (col_1, nor_gl, Rough)"
+      },
+      "manifest": "Assets/Art/CC0/LICENSE_CC0.json"
+    }
+  ],
+  "project_generated_assets": [
+    "Assets/Art/Generals/SharedTextures/Eye_DarkBrown.png (procedural NumPy)",
+    "Assets/Art/Generals/SharedTextures/Skin_Pore_Normal.png (procedural NumPy)",
+    "Assets/Art/Generals/*/Textures/*_Head_SkinMask_1024.png (derived from project portraits)",
+    "Assets/Art/Generals/*/Textures/*_Head_Normal_1024.png (sanitized from project bakes)",
+    "Tools/GeneralsV2_Work/*/*_head_hd.jpg (AI-assisted project portraits)",
+    "Tools/CC0_Human/soldier_faces_2x2.jpg (AI-assisted 2x2 soldier face atlas source)"
+  ],
+  "scripts": [
+    "Tools/cc0_human_lib.py",
+    "Tools/upgrade_characters_cc0.py",
+    "Tools/build_unity_soldiers.py"
+  ]
+}

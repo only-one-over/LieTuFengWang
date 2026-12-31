@@ -333,17 +333,17 @@ MonoBehaviour:
   - name: Plume
     nodes:
     - bone: {fileID: 4501843616971126668}
-      restLocalRotation: {x: -0.25815034, y: -0.05038029, z: -0.050380234, w: 0.963474}
-      localAimAxis: {x: 0.00000036552166, y: 1, z: 0.00000075818036}
-      boneLength: 0.16248068
+      restLocalRotation: {x: -0.2581504, y: -0.050380297, z: -0.05038025, w: 0.963474}
+      localAimAxis: {x: -0.0000000065004646, y: 1, z: 0.0000017664065}
+      boneLength: 0.16248125
     - bone: {fileID: 842571006340538933}
-      restLocalRotation: {x: -0.3955193, y: -0.020434693, z: 0.021109685, w: 0.91798764}
-      localAimAxis: {x: -0.00000023203489, y: 1, z: -0.0000009685226}
-      boneLength: 0.17578419
+      restLocalRotation: {x: -0.3955194, y: -0.0204347, z: 0.0211097, w: 0.9179876}
+      localAimAxis: {x: -0.00000017372538, y: 1, z: -0.0000018666764}
+      boneLength: 0.17578408
     - bone: {fileID: 4746081892990656274}
-      restLocalRotation: {x: -0.34837094, y: -0.01920006, z: 0.008208667, w: 0.93712413}
-      localAimAxis: {x: 0.00000029772187, y: 1, z: -0.0000010441701}
-      boneLength: 0.21563822
+      restLocalRotation: {x: -0.34837055, y: -0.019200042, z: 0.00820868, w: 0.9371243}
+      localAimAxis: {x: -0.00000008576338, y: 1, z: -0.0000021130054}
+      boneLength: 0.21563838
     stiffness: 14
     drag: 0.28
     gravity: 6.4
@@ -356,12 +356,12 @@ MonoBehaviour:
   - name: Skirt_F
     nodes:
     - bone: {fileID: 5451096029686406837}
-      restLocalRotation: {x: 0.9975254, y: -0.0000000045623976, z: 0.000000075288874, w: 0.070307195}
-      localAimAxis: {x: -9.863487e-10, y: 1, z: -0.00000031386537}
-      boneLength: 0.21209691
+      restLocalRotation: {x: 0.9975254, y: -0.0000000038949954, z: 0.00000007540566, w: 0.070307195}
+      localAimAxis: {x: -0.000000008639123, y: 1, z: -0.0000002491744}
+      boneLength: 0.2120969
     - bone: {fileID: 5271622417698154974}
-      restLocalRotation: {x: 0.00000017144339, y: -2.910383e-11, z: -5.820766e-10, w: 1}
-      localAimAxis: {x: -0.000000011472173, y: 1, z: -0.0000001278484}
+      restLocalRotation: {x: 0.00000016401464, y: 2.9103837e-11, z: -0.0000000014188117, w: 1}
+      localAimAxis: {x: -0.0000000072907276, y: 1, z: -0.00000041983085}
       boneLength: 0.2120969
     stiffness: 15.5
     drag: 0.34
@@ -375,13 +375,13 @@ MonoBehaviour:
   - name: Skirt_B
     nodes:
     - bone: {fileID: 3728957077101799106}
-      restLocalRotation: {x: 0.993471, y: 0.000000009209655, z: 0.00000007477571, w: -0.11408483}
-      localAimAxis: {x: -0.000000005668957, y: 1, z: 0.0000000079025995}
-      boneLength: 0.21561259
+      restLocalRotation: {x: 0.993471, y: 0.000000009725975, z: 0.00000007477558, w: -0.1140847}
+      localAimAxis: {x: -0.000000017417909, y: 1, z: -0.00000018826373}
+      boneLength: 0.21561258
     - bone: {fileID: 4038574954273013860}
-      restLocalRotation: {x: 3.637979e-11, y: -2.0372681e-10, z: -4.6566134e-10, w: 1}
-      localAimAxis: {x: 0.000000007287927, y: 1, z: 0.00000005173029}
-      boneLength: 0.21561253
+      restLocalRotation: {x: 0.00000002631349, y: -2.910383e-10, z: 4.5838539e-10, w: 1}
+      localAimAxis: {x: -0.000000010039305, y: 1, z: -0.00000018822713}
+      boneLength: 0.21561258
     stiffness: 14.5
     drag: 0.34
     gravity: 9.8
@@ -394,13 +394,13 @@ MonoBehaviour:
   - name: Skirt_L
     nodes:
     - bone: {fileID: 5002004876575715184}
-      restLocalRotation: {x: 0.98472995, y: -0.12262505, z: -0.12262499, w: -0.015270202}
-      localAimAxis: {x: -0.00000023716484, y: 1, z: -0.000000010574269}
-      boneLength: 0.2166155
+      restLocalRotation: {x: 0.98472995, y: -0.12262505, z: -0.122625, w: -0.015270203}
+      localAimAxis: {x: 0.00000023824255, y: 1, z: 0.0000000080319875}
+      boneLength: 0.21661557
     - bone: {fileID: 5197013650289949529}
-      restLocalRotation: {x: -4.656613e-10, y: -0.00000004703179, z: 0.0000000016298144, w: 1}
-      localAimAxis: {x: 0.00000048885573, y: 1, z: -0.00000015628636}
-      boneLength: 0.2166157
+      restLocalRotation: {x: 0.0000000032596295, y: -0.000000040512536, z: -0.000000020372681, w: 1}
+      localAimAxis: {x: -0.00000006608311, y: 1, z: -0.00000019421941}
+      boneLength: 0.21661553
     stiffness: 16.5
     drag: 0.36
     gravity: 9.5
@@ -413,13 +413,13 @@ MonoBehaviour:
   - name: Skirt_R
     nodes:
     - bone: {fileID: 3846096612318288498}
-      restLocalRotation: {x: 0.9847299, y: 0.122625105, z: 0.12262519, w: -0.015269971}
-      localAimAxis: {x: 0.00000012399794, y: 1, z: 0.00000032155015}
-      boneLength: 0.21661553
+      restLocalRotation: {x: 0.98472995, y: 0.12262474, z: 0.12262518, w: -0.015269923}
+      localAimAxis: {x: 0.00000018532245, y: 1, z: -0.000000016983885}
+      boneLength: 0.21661544
     - bone: {fileID: 6756675186579000877}
-      restLocalRotation: {x: -0.00000002514571, y: 0.000000081490725, z: 0.000000020489095, w: 1}
-      localAimAxis: {x: -0.000000069473714, y: 1, z: -0.00000025944505}
-      boneLength: 0.21661575
+      restLocalRotation: {x: -0.00000008242203, y: 0.000000006286426, z: 0.0000001301523, w: 1}
+      localAimAxis: {x: -0.000000024200883, y: 1, z: -0.00000015643992}
+      boneLength: 0.21661596
     stiffness: 16.5
     drag: 0.36
     gravity: 9.5

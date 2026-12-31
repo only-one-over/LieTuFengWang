@@ -76,15 +76,13 @@ Shader "RiverMarch/URP_WindGrass"
                 UNITY_TRANSFER_INSTANCE_ID(IN, OUT);
 
                 float3 posOS = IN.positionOS.xyz;
-                // Widen blades slightly for a lush, soft Ghibli ribbon meadow instead of thin dark spikes
-                posOS.x *= 1.45;
-                posOS.z *= 1.45;
+                // The instance transform already contains the clump footprint.
                 float3 pivotWS = TransformObjectToWorld(float3(0, 0, 0));
                 float dist = distance(pivotWS, _WorldSpaceCameraPos);
                 float fadeScale = 1.0 - smoothstep(_FadeStart, _FadeEnd, dist);
                 posOS.y *= fadeScale;
 
-                float h = saturate(IN.color.r);
+                float h = saturate(IN.color.r) * fadeScale;
                 float3 posWS = TransformObjectToWorld(posOS);
 
                 // Sweeping Petalwake / Ghibli wind-gust waves rolling across the flower meadow
@@ -158,7 +156,9 @@ Shader "RiverMarch/URP_WindGrass"
                 half ndl = saturate(mainLight.direction.y * 0.72 + 0.30);
                 half backlight = pow(max((half)saturate(dot(viewDir, -mainLight.direction)), 0.0001h), 2.4h) * h * 0.42h;
                 // Grounded dark roots so tufts sit solidly inside the soil with natural depth!
-                half ao = lerp(0.54h, 1.04h, h);
+                half ao = lerp(.68h, .97h, h);
+                albedo += half3(.026h, .030h, .015h) * (1.0h - .68h * h);
+                albedo *= .86h + .22h * fSeed;
                 half3 earthShadow = lerp(half3(0.38h, 0.44h, 0.50h), half3(0.96h, 0.92h, 0.82h), atten * 0.70h + 0.30h);
 
                 half3 col = albedo * (mainLight.color * (ndl * atten + backlight * atten) * 0.78h + earthShadow * 0.46h) * ao;

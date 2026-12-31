@@ -55,6 +55,11 @@ namespace RiverMarch.Battle
 
         private bool _newGameMode;
         private int _newGameOrigin;
+        private PlayerCulture _newGameCulture = PlayerCulture.Crownhold;
+        private readonly int[] _allocAttrs = new int[4];
+        private readonly int[] _allocFocus = new int[6];
+        private Text _mastheadTitle;
+        private Text _primaryActionLabel;
         private ModularHeroRecipe _savedGearBackup; // Preserve equipped items when editing bare face outside NewGame
 
         private static void CopyGearFrom(ModularHeroRecipe dst, ModularHeroRecipe src)
@@ -79,7 +84,7 @@ namespace RiverMarch.Battle
         }
 
         private static ModularHeroRecipe CloneRecipe(ModularHeroRecipe r) =>
-            r == null ? new ModularHeroRecipe() : (JsonUtility.FromJson<ModularHeroRecipe>(JsonUtility.ToJson(r)) ?? new ModularHeroRecipe());
+            r == null ? new ModularHeroRecipe() : r.Clone();
 
         public Canvas ForgeCanvas => _canvas;
         public ModularHeroAppearance Hero => hero;
@@ -87,18 +92,27 @@ namespace RiverMarch.Battle
         public static void Enter()
         {
             var rt = CampaignRuntime.FindExisting();
-            if (rt != null) rt.PendingNewGameOrigin = -1;
-            Time.timeScale = 1f;
-            Time.fixedDeltaTime = 0.02f;
-            SceneManager.LoadScene(SceneName);
+            if (rt != null)
+            {
+                rt.PendingNewGameOrigin = -1;
+                rt.HasPendingNewGameCulture = false;
+            }
+            CampaignRuntime.NavigateTo(SceneName);
         }
 
         public static void EnterNewGame(int originIndex)
         {
-            CampaignRuntime.Ensure().PendingNewGameOrigin = Mathf.Clamp(originIndex, 0, CampaignCatalog.Officers.Length - 1);
-            Time.timeScale = 1f;
-            Time.fixedDeltaTime = 0.02f;
-            SceneManager.LoadScene(SceneName);
+            PlayerCulture culture = (PlayerCulture)Mathf.Clamp(originIndex, 0, HeroProgressionSystem.Cultures.Length - 1);
+            EnterNewGame(culture);
+        }
+
+        public static void EnterNewGame(PlayerCulture culture)
+        {
+            var rt = CampaignRuntime.Ensure();
+            rt.PendingNewGameCulture = culture;
+            rt.HasPendingNewGameCulture = true;
+            rt.PendingNewGameOrigin = HeroProgressionSystem.GetCulture(culture).OfficerFallbackIndex;
+            CampaignRuntime.NavigateTo(SceneName);
         }
 
         private static void StripGearForCreator(ModularHeroRecipe r)
@@ -126,11 +140,17 @@ namespace RiverMarch.Battle
         {
             Time.timeScale = 1f;
             var rt = CampaignRuntime.FindExisting();
-            if (rt != null && rt.PendingNewGameOrigin >= 0)
+            if (rt != null && (rt.HasPendingNewGameCulture || rt.PendingNewGameOrigin >= 0))
             {
                 _newGameMode = true;
-                _newGameOrigin = rt.PendingNewGameOrigin;
+                _newGameCulture = rt.HasPendingNewGameCulture
+                    ? rt.PendingNewGameCulture
+                    : (PlayerCulture)Mathf.Clamp(rt.PendingNewGameOrigin, 0, HeroProgressionSystem.Cultures.Length - 1);
+                _newGameOrigin = HeroProgressionSystem.GetCulture(_newGameCulture).OfficerFallbackIndex;
                 rt.PendingNewGameOrigin = -1;
+                rt.HasPendingNewGameCulture = false;
+                Array.Clear(_allocAttrs, 0, _allocAttrs.Length);
+                Array.Clear(_allocFocus, 0, _allocFocus.Length);
             }
 
             _presets = ModularHeroPresetLibrary.Load();
@@ -148,6 +168,7 @@ namespace RiverMarch.Battle
             }
 
             if (forgeCamera == null) forgeCamera = Camera.main;
+            QualityManager.ConfigureForgeCamera(forgeCamera);
             if (hero == null) hero = FindAnyObjectByType<ModularHeroAppearance>();
             if (hero != null)
             {
@@ -286,8 +307,9 @@ namespace RiverMarch.Battle
             RectTransform seal = _skin.SealBadge(_safe, "造", 34f, UiSkin.SealRed);
             UiSkin.AnchorRect(seal, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -20f), new Vector2(34f, 34f));
 
-            Text title = _skin.DisplayLabel(_safe, _newGameMode ? "开局捏脸" : "主将工坊", 34, UiSkin.Parchment, TextAnchor.MiddleLeft, true);
-            UiSkin.AnchorRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(68f, -15f), new Vector2(220f, 44f));
+            Text title = _skin.DisplayLabel(_safe, _newGameMode ? "二 · 塑形立像" : "主将塑形", 32, UiSkin.Parchment, TextAnchor.MiddleLeft, true);
+            UiSkin.AnchorRect(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(68f, -15f), new Vector2(360f, 44f));
+            _mastheadTitle = title;
 
             Button backBtn = _skin.Btn(_safe, "返回主页", UiSkin.Lacquer, () => CampaignRuntime.Ensure().ReturnToTitle(), 14, UiSkin.Parchment, UiSkin.BrassDim);
             UiSkin.AnchorRect((RectTransform)backBtn.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -66f), new Vector2(106f, 34f));
@@ -360,7 +382,7 @@ namespace RiverMarch.Battle
             thlg.childForceExpandWidth = true;
 
             string[] names = _newGameMode
-                ? new[] { "人物捏脸" }
+                ? new[] { "② 角色捏脸", "③ 属性分配" }
                 : new[] { "人物捏脸", "甲胄试穿", "披饰", "兵器", "配色" };
             for (int i = 0; i < names.Length; i++)
             {
@@ -404,12 +426,34 @@ namespace RiverMarch.Battle
                 _slotBtns[i] = _skin.Btn(slotRt, lbl, i == _activeSlot ? UiSkin.BrassDim : UiSkin.Slate, () => SwitchSlot(slotIdx), 12);
             }
 
-            // Bottom Save button (New Game launches straight into WorldMap after saving!)
-            string saveLbl = _newGameMode ? "完成捏脸，踏入四境大陆" : "保存到当前槽位并出战";
+            // Bottom Primary Action button (New Game: Step 2 Face -> Step 3 Attributes -> Launch WorldMap!)
+            string saveLbl = _newGameMode ? "下一步：属性与专精分配" : "保存到当前槽位并出战";
             Button saveBtn = _skin.Btn(drawer, saveLbl, UiSkin.SealRed, () =>
             {
-                if (_newGameMode) StripGearForCreator(_recipe);
-                else if (_activeTab == 0 && _savedGearBackup != null)
+                if (_newGameMode)
+                {
+                    if (_activeTab == 0)
+                    {
+                        StripGearForCreator(_recipe);
+                        _presets.SaveSlot(_activeSlot, _recipe);
+                        RefreshPortraitPreview(forceRecapture: true);
+                        RefreshSlotButtons();
+                        SelectTab(1);
+                        SetFocus(1.04f, 3.15f);
+                        ShowToast("请授属性与六艺专精，毕即起兵。");
+                        return;
+                    }
+
+                    StripGearForCreator(_recipe);
+                    _presets.SaveSlot(_activeSlot, _recipe);
+                    RefreshPortraitPreview(forceRecapture: true);
+                    RefreshSlotButtons();
+                    var build = BuildCreationAlloc();
+                    CampaignRuntime.Ensure().StartNewCampaign(_newGameCulture, build);
+                    return;
+                }
+
+                if (_activeTab == 0 && _savedGearBackup != null)
                 {
                     // When saving from pure face-editing tab, keep player's real equipped gear intact
                     // while persisting any face/hair/beard/gender/proportion edits.
@@ -422,18 +466,12 @@ namespace RiverMarch.Battle
                     return;
                 }
                 _presets.SaveSlot(_activeSlot, _recipe);
-                if (!_newGameMode) _savedGearBackup = CloneRecipe(_recipe);
+                _savedGearBackup = CloneRecipe(_recipe);
                 RefreshPortraitPreview(forceRecapture: true);
                 RefreshSlotButtons();
-                if (_newGameMode)
-                {
-                    CampaignRuntime.Ensure().StartNewCampaign(_newGameOrigin);
-                }
-                else
-                {
-                    ShowToast($"已保存【{_recipe.heroName}】与头像到槽位 {_activeSlot + 1}");
-                }
+                ShowToast($"已保存【{_recipe.heroName}】与头像到槽位 {_activeSlot + 1}");
             }, 17, UiSkin.Parchment, UiSkin.Brass);
+            _primaryActionLabel = saveBtn.GetComponentInChildren<Text>();
             UiSkin.AnchorRect((RectTransform)saveBtn.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(360f, 42f));
 
             RefreshSlotButtons();
@@ -505,7 +543,194 @@ namespace RiverMarch.Battle
                     _tabCaptions[i].fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
                 }
             }
+            if (_newGameMode)
+            {
+                if (_mastheadTitle != null)
+                    _mastheadTitle.text = idx == 0 ? "二 · 塑形立像" : "三 · 授艺起兵";
+                if (_primaryActionLabel != null)
+                    _primaryActionLabel.text = idx == 0 ? "下一步：属性与专精分配" : "誓师起兵，踏入四境大陆";
+            }
             RebuildTab();
+        }
+
+        private int RemainingCreationAttrPoints()
+        {
+            int used = 0;
+            for (int i = 0; i < _allocAttrs.Length; i++) used += _allocAttrs[i];
+            return Mathf.Max(0, HeroProgressionSystem.CreationAttributePoints - used);
+        }
+
+        private int RemainingCreationFocusPoints()
+        {
+            int used = 0;
+            for (int i = 0; i < _allocFocus.Length; i++) used += _allocFocus[i];
+            return Mathf.Max(0, HeroProgressionSystem.CreationFocusPoints - used);
+        }
+
+        private HeroCreationBuild BuildCreationAlloc()
+        {
+            var b = new HeroCreationBuild
+            {
+                Culture = _newGameCulture,
+                UnspentAttributePoints = RemainingCreationAttrPoints(),
+                UnspentFocusPoints = RemainingCreationFocusPoints()
+            };
+            Array.Copy(_allocAttrs, b.ExtraAttributes, 4);
+            Array.Copy(_allocFocus, b.ExtraFocus, 6);
+            return b;
+        }
+
+        private void ApplyRecommendedAlloc()
+        {
+            Array.Clear(_allocAttrs, 0, _allocAttrs.Length);
+            Array.Clear(_allocFocus, 0, _allocFocus.Length);
+            switch (_newGameCulture)
+            {
+                case PlayerCulture.Crownhold:
+                    _allocAttrs[(int)HeroAttributeKind.Agility] = 3;
+                    _allocAttrs[(int)HeroAttributeKind.Command] = 2;
+                    _allocAttrs[(int)HeroAttributeKind.Might] = 1;
+                    _allocFocus[(int)HeroSkillKind.Riding] = 2;
+                    _allocFocus[(int)HeroSkillKind.Leadership] = 1;
+                    _allocFocus[(int)HeroSkillKind.Melee] = 1;
+                    break;
+                case PlayerCulture.Obsidian:
+                    _allocAttrs[(int)HeroAttributeKind.Might] = 2;
+                    _allocAttrs[(int)HeroAttributeKind.Command] = 3;
+                    _allocAttrs[(int)HeroAttributeKind.Intellect] = 1;
+                    _allocFocus[(int)HeroSkillKind.Leadership] = 2;
+                    _allocFocus[(int)HeroSkillKind.Melee] = 1;
+                    _allocFocus[(int)HeroSkillKind.Medicine] = 1;
+                    break;
+                case PlayerCulture.Crimsonvale:
+                    _allocAttrs[(int)HeroAttributeKind.Agility] = 3;
+                    _allocAttrs[(int)HeroAttributeKind.Intellect] = 2;
+                    _allocAttrs[(int)HeroAttributeKind.Command] = 1;
+                    _allocFocus[(int)HeroSkillKind.Trade] = 2;
+                    _allocFocus[(int)HeroSkillKind.Riding] = 1;
+                    _allocFocus[(int)HeroSkillKind.Pathfinding] = 1;
+                    break;
+                default: // Frostfang
+                    _allocAttrs[(int)HeroAttributeKind.Might] = 3;
+                    _allocAttrs[(int)HeroAttributeKind.Agility] = 2;
+                    _allocAttrs[(int)HeroAttributeKind.Command] = 1;
+                    _allocFocus[(int)HeroSkillKind.Melee] = 2;
+                    _allocFocus[(int)HeroSkillKind.Pathfinding] = 1;
+                    _allocFocus[(int)HeroSkillKind.Leadership] = 1;
+                    break;
+            }
+            RebuildTab();
+            ShowToast("已按所选文化套用推荐加点方案");
+        }
+
+        private void BuildNewGameAttributeTab()
+        {
+            CultureDef cd = HeroProgressionSystem.GetCulture(_newGameCulture);
+            int remAttr = RemainingCreationAttrPoints();
+            int remFocus = RemainingCreationFocusPoints();
+
+            // Culture summary banner
+            RectTransform cultBox = _skin.Box(_drawerBody, "CultureCard", UiSkin.LacquerCard, UiSkin.Brass, 1.2f, false);
+            var cLe = ((RectTransform)cultBox.parent).gameObject.AddComponent<LayoutElement>();
+            cLe.minHeight = 64f; cLe.preferredHeight = 64f;
+            Text cTxt = _skin.Label(cultBox,
+                $"<b><color=#F5D694>出身文化：{cd.Name}</color></b>（{cd.Title}）\n<size=12><color=#E8CA88>{cd.BonusSummary}</color></size>",
+                13, UiSkin.Parchment, TextAnchor.MiddleLeft, false, true);
+            UiSkin.Stretch(cTxt.rectTransform, 10f, 6f);
+
+            // Quick utility bar (Recommended / Reset / Back to Face Sculpt)
+            RectTransform utilRow = UiSkin.AddFixedRow(_drawerBody, "AllocUtil", 34f, 6f);
+            UiSkin.SetFlex(_skin.Btn(utilRow, "推荐加点", UiSkin.GoldBtn, ApplyRecommendedAlloc, 13, UiSkin.BrassBright, UiSkin.Brass), 1f);
+            UiSkin.SetFlex(_skin.Btn(utilRow, "重置点数", UiSkin.Slate, () =>
+            {
+                Array.Clear(_allocAttrs, 0, _allocAttrs.Length);
+                Array.Clear(_allocFocus, 0, _allocFocus.Length);
+                RebuildTab();
+            }, 13), 1f);
+            UiSkin.SetFlex(_skin.Btn(utilRow, "返回捏脸", UiSkin.LacquerCard, () => { SelectTab(0); SetFocus(1.50f, 1.85f); }, 13), 1f);
+
+            // 4 Core Attributes allocator
+            AddSectionTitle($"四大核心属性  ·  剩余可分配：<color=#7BE0B8>{remAttr}</color> / {HeroProgressionSystem.CreationAttributePoints}");
+            for (int a = 0; a < 4; a++)
+            {
+                int idx = a;
+                HeroAttributeKind kind = (HeroAttributeKind)a;
+                int baseVal = 5 + cd.BaseAttrBonus[a];
+                int curVal = baseVal + _allocAttrs[a];
+                bool canSub = _allocAttrs[a] > 0;
+                bool canAdd = remAttr > 0 && curVal < HeroProgressionSystem.MaxAttribute;
+
+                RectTransform row = UiSkin.AddFixedRow(_drawerBody, "NewAttr_" + a, 44f, 6f);
+                Text lbl = _skin.Label(row,
+                    $"<b>{HeroProgressionSystem.AttributeName(kind)}  <color=#F5D694>{curVal}</color></b>" +
+                    (_allocAttrs[a] > 0 ? $" <color=#7BE0B8>(+{_allocAttrs[a]})</color>" : "") +
+                    $"\n<size=11><color=#A59B8A>{HeroProgressionSystem.AttributeDesc(kind)}</color></size>",
+                    13, UiSkin.Parchment, TextAnchor.MiddleLeft, false, true);
+                UiSkin.SetFlex(lbl, 1f);
+
+                Button subBtn = _skin.Btn(row, "-", canSub ? UiSkin.Slate : UiSkin.Lacquer, () =>
+                {
+                    if (_allocAttrs[idx] > 0) { _allocAttrs[idx]--; RebuildTab(); }
+                }, 16);
+                subBtn.interactable = canSub;
+                UiSkin.SetFlex(subBtn, 0f, 34f);
+
+                Button addBtn = _skin.Btn(row, "+", canAdd ? UiSkin.Jade : UiSkin.Lacquer, () =>
+                {
+                    if (RemainingCreationAttrPoints() > 0 && 5 + cd.BaseAttrBonus[idx] + _allocAttrs[idx] < HeroProgressionSystem.MaxAttribute)
+                    {
+                        _allocAttrs[idx]++;
+                        RebuildTab();
+                    }
+                }, 16);
+                addBtn.interactable = canAdd;
+                UiSkin.SetFlex(addBtn, 0f, 34f);
+            }
+
+            // 6 Skill Focus allocator
+            AddSectionTitle($"六大技能专精  ·  剩余可分配：<color=#E8CA88>{remFocus}</color> / {HeroProgressionSystem.CreationFocusPoints}（每点初始技能 +2）");
+            for (int s = 0; s < 6; s++)
+            {
+                int idx = s;
+                HeroSkillKind sk = (HeroSkillKind)s;
+                int baseFoc = sk == cd.SignatureSkill ? 1 : 0;
+                int baseLv = sk == cd.SignatureSkill ? 3 : 1;
+                int curFoc = baseFoc + _allocFocus[s];
+                int curLv = baseLv + _allocFocus[s] * 2;
+                bool canSub = _allocFocus[s] > 0;
+                bool canAdd = remFocus > 0 && curFoc < HeroProgressionSystem.MaxFocus;
+                string dots = new string('●', curFoc) + new string('○', HeroProgressionSystem.MaxFocus - curFoc);
+
+                RectTransform row = UiSkin.AddFixedRow(_drawerBody, "NewSkill_" + s, 36f, 6f);
+                Text lbl = _skin.Label(row,
+                    $"<b>{HeroProgressionSystem.SkillName(sk)}</b>  Lv.{curLv}  <color=#E8CA88>{dots}</color>",
+                    13, UiSkin.Parchment, TextAnchor.MiddleLeft, false, false);
+                UiSkin.SetFlex(lbl, 1f);
+
+                Button subBtn = _skin.Btn(row, "-", canSub ? UiSkin.Slate : UiSkin.Lacquer, () =>
+                {
+                    if (_allocFocus[idx] > 0) { _allocFocus[idx]--; RebuildTab(); }
+                }, 15);
+                subBtn.interactable = canSub;
+                UiSkin.SetFlex(subBtn, 0f, 34f);
+
+                Button addBtn = _skin.Btn(row, "+", canAdd ? UiSkin.GoldBtn : UiSkin.Lacquer, () =>
+                {
+                    if (RemainingCreationFocusPoints() > 0 && (sk == cd.SignatureSkill ? 1 : 0) + _allocFocus[idx] < HeroProgressionSystem.MaxFocus)
+                    {
+                        _allocFocus[idx]++;
+                        RebuildTab();
+                    }
+                }, 15);
+                addBtn.interactable = canAdd;
+                UiSkin.SetFlex(addBtn, 0f, 34f);
+            }
+
+            // Live Total Preview (combining Culture + Allocated Attributes + Skills!)
+            var previewState = new CampaignState { playerCulture = _newGameCulture };
+            HeroProgressionSystem.ApplyCreationBuild(previewState, _newGameCulture, BuildCreationAlloc());
+            HeroGrowthBonuses pb = HeroProgressionSystem.ComputeBonuses(previewState);
+            AddSectionTitle($"实时开局总加成：生命 +{pb.MaxHpBonus:F0} · 近战 ×{pb.MeleeDamageMult:F2} · 弓弩 ×{pb.BowDamageMult:F2} · 骑速 ×{pb.HorseSpeedMult:F2} · 行军 ×{pb.MapSpeedMult:F2} · 带兵 +{pb.TroopCapacityBonus}");
         }
 
         private void RebuildTab()
@@ -515,9 +740,20 @@ namespace RiverMarch.Battle
             hero.EnsureIndexed();
             int g = _recipe.gender;
 
+            if (_newGameMode && _activeTab == 1)
+            {
+                BuildNewGameAttributeTab();
+                return;
+            }
+
             switch (_activeTab)
             {
                 case 0: // 体貌 / 纯捏脸（默认素体无装备）
+                    if (_newGameMode)
+                    {
+                        CultureDef curCult = HeroProgressionSystem.GetCulture(_newGameCulture);
+                        AddSectionTitle($"已选文化：{curCult.Name}（{curCult.BonusSummary}）");
+                    }
                     AddSectionTitle("人物编辑默认展示素体（无装备），穿戴装备后外观自动变化");
                     AddNameInput("自定名号", _recipe.heroName, val =>
                     {
@@ -572,7 +808,7 @@ namespace RiverMarch.Battle
                     AddVisualPartGrid(hero.CountExtraBacks, _recipe.extraBackIndex, i => i == 0 ? null : $"back_ext_{i}", i => i == 0 ? "无" : (hero.extraBackNames != null && i - 1 < hero.extraBackNames.Length ? hero.extraBackNames[i - 1] : $"箭袋 {i}"), v => { _recipe.extraBackIndex = v; ApplyNow(); _targetYaw = 0f; RebuildTab(); });
                     break;
                 case 3: // 兵器 — mini 3D rendered model cards instead of plain text!
-                    AddSectionTitle("主手兵器（点击切换 3D 模型）");
+                    AddSectionTitle("主手兵器");
                     Add3DItemGrid(hero.weapons, hero.weaponNames, "wep", _recipe.weaponIndex, idx =>
                     {
                         _recipe.weaponIndex = idx;
@@ -798,7 +1034,7 @@ namespace RiverMarch.Battle
             ph.fontSize = 15;
             ph.color = new Color(UiSkin.Muted.r, UiSkin.Muted.g, UiSkin.Muted.b, 0.55f);
             ph.alignment = TextAnchor.MiddleLeft;
-            ph.text = "点击输入主将名号...";
+            ph.text = "输入主将名号";
             UiSkin.Stretch(ph.rectTransform, 10f, 2f);
 
             var input = fieldGo.gameObject.AddComponent<InputField>();

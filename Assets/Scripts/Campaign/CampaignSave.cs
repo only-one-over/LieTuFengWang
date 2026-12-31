@@ -1,20 +1,31 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using MemoryPack;
 using UnityEngine;
 
 namespace RiverMarch.Campaign
 {
     /// <summary>
-    /// Crash-safe, versioned JSON save system (temp write + .bak rotation + defensive validation).
+    /// Crash-safe, versioned save system using MemoryPack binary fast-path (RMMP envelope + checksum + .bak rotation)
+    /// with transparent legacy JSON read/migration fallback.
     /// Stores plain data only — zero UnityEngine.Object references or scene paths.
     /// </summary>
     public static class CampaignSave
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public const string DefaultFileName = "rivermarch_campaign.json";
+        private const int BinaryHeaderSize = 16;
+        private const byte Magic0 = (byte)'R';
+        private const byte Magic1 = (byte)'M';
+        private const byte Magic2 = (byte)'M';
+        private const byte Magic3 = (byte)'P';
         private static readonly UTF8Encoding Utf8NoBom = new(false);
+        private static readonly object IoLock = new();
 
         public static string DefaultPath => Path.Combine(Application.persistentDataPath, DefaultFileName);
 
@@ -30,6 +41,19 @@ namespace RiverMarch.Campaign
             return File.Exists(p) || File.Exists(p + ".bak");
         }
 
+        public static bool IsBinarySave(string path = null)
+        {
+            string target = string.IsNullOrEmpty(path) ? DefaultPath : path;
+            lock (IoLock)
+            {
+                if (!File.Exists(target)) return false;
+                using var fs = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (fs.Length < BinaryHeaderSize) return false;
+                Span<byte> magic = stackalloc byte[4];
+                return fs.Read(magic) == 4 && HasBinaryMagic(magic);
+            }
+        }
+
         public static bool Save(CampaignState state, out string error, string path = null)
         {
             error = "";
@@ -40,40 +64,165 @@ namespace RiverMarch.Campaign
             }
 
             string target = string.IsNullOrEmpty(path) ? DefaultPath : path;
-            string tmp = target + ".tmp";
-            string bak = target + ".bak";
-
             try
             {
-                string dir = Path.GetDirectoryName(target);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
-
-                state.version = CurrentVersion;
-                bool prevPaused = state.paused;
-                state.paused = false;
-                string json = JsonUtility.ToJson(state, false);
-                state.paused = prevPaused;
-
-                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var sw = new StreamWriter(fs, Utf8NoBom))
-                {
-                    sw.Write(json);
-                    sw.Flush();
-                }
-
-                if (File.Exists(target))
-                {
-                    File.Copy(target, bak, overwrite: true);
-                    File.Delete(target);
-                }
-                File.Move(tmp, target);
+                byte[] envelope = SerializeBinarySnapshot(state);
+                WriteAtomicBytes(target, envelope);
                 return true;
             }
             catch (Exception ex)
             {
                 error = "保存失败：" + ex.Message;
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup error */ }
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Explicit legacy JSON save helper for diagnostics/export or backward-compatibility tests.
+        /// </summary>
+        public static bool SaveJson(CampaignState state, out string error, string path = null)
+        {
+            error = "";
+            if (state == null)
+            {
+                error = "存档数据为空。";
+                return false;
+            }
+
+            string target = string.IsNullOrEmpty(path) ? DefaultPath : path;
+            try
+            {
+                string json = SerializeJsonSnapshot(state);
+                WriteAtomicBytes(target, Utf8NoBom.GetBytes(json));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "保存失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Captures a MemoryPack binary snapshot synchronously on the calling thread, then performs atomic
+        /// .tmp/.bak disk I/O on a background thread via UniTask to avoid mobile main-thread hitches.
+        /// </summary>
+        public static async UniTask<bool> SaveAsync(CampaignState state, string path = null, CancellationToken cancellationToken = default)
+        {
+            if (state == null) return false;
+            string target = string.IsNullOrEmpty(path) ? DefaultPath : path;
+            byte[] envelope;
+            try
+            {
+                envelope = SerializeBinarySnapshot(state);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[CampaignSave] Serialize snapshot failed: {ex.Message}");
+                return false;
+            }
+
+            try
+            {
+                await UniTask.RunOnThreadPool(() => WriteAtomicBytes(target, envelope), cancellationToken: cancellationToken);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[CampaignSave] Async save failed: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static byte[] SerializeBinarySnapshot(CampaignState state)
+        {
+            state.version = CurrentVersion;
+            bool prevPaused = state.paused;
+            state.paused = false;
+            byte[] payload;
+            try
+            {
+                payload = MemoryPackSerializer.Serialize(state);
+            }
+            finally
+            {
+                state.paused = prevPaused;
+            }
+
+            var envelope = new byte[BinaryHeaderSize + payload.Length];
+            envelope[0] = Magic0;
+            envelope[1] = Magic1;
+            envelope[2] = Magic2;
+            envelope[3] = Magic3;
+            BinaryPrimitives.WriteInt32LittleEndian(envelope.AsSpan(4, 4), CurrentVersion);
+            BinaryPrimitives.WriteInt32LittleEndian(envelope.AsSpan(8, 4), payload.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(envelope.AsSpan(12, 4), ComputeFnv1a32(payload));
+            Buffer.BlockCopy(payload, 0, envelope, BinaryHeaderSize, payload.Length);
+            return envelope;
+        }
+
+        private static string SerializeJsonSnapshot(CampaignState state)
+        {
+            state.version = CurrentVersion;
+            bool prevPaused = state.paused;
+            state.paused = false;
+            try
+            {
+                return JsonUtility.ToJson(state, false);
+            }
+            finally
+            {
+                state.paused = prevPaused;
+            }
+        }
+
+        private static bool HasBinaryMagic(ReadOnlySpan<byte> data) =>
+            data.Length >= 4 && data[0] == Magic0 && data[1] == Magic1 && data[2] == Magic2 && data[3] == Magic3;
+
+        private static uint ComputeFnv1a32(ReadOnlySpan<byte> data)
+        {
+            uint hash = 2166136261u;
+            for (int i = 0; i < data.Length; i++)
+            {
+                hash ^= data[i];
+                hash *= 16777619u;
+            }
+            return hash;
+        }
+
+        private static void WriteAtomicBytes(string target, byte[] bytes)
+        {
+            string tmp = target + ".tmp";
+            string bak = target + ".bak";
+            lock (IoLock)
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                    using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush();
+                    }
+
+                    if (File.Exists(target))
+                    {
+                        File.Copy(target, bak, overwrite: true);
+                        File.Delete(target);
+                    }
+                    File.Move(tmp, target);
+                }
+                catch
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore cleanup error */ }
+                    throw;
+                }
             }
         }
 
@@ -118,31 +267,86 @@ namespace RiverMarch.Campaign
             refusedNewer = false;
             try
             {
-                string raw = File.ReadAllText(filePath, Encoding.UTF8);
-                if (string.IsNullOrWhiteSpace(raw) || raw[0] != '{')
+                byte[] bytes;
+                lock (IoLock)
+                {
+                    bytes = File.ReadAllBytes(filePath);
+                }
+                if (bytes == null || bytes.Length == 0)
                 {
                     error = "存档格式损坏。";
                     return null;
                 }
 
-                var probe = JsonUtility.FromJson<VersionProbe>(raw);
-                if (probe == null || probe.version <= 0)
+                CampaignState state;
+                if (HasBinaryMagic(bytes))
                 {
-                    error = "存档缺少有效版本号。";
-                    return null;
+                    if (bytes.Length < BinaryHeaderSize)
+                    {
+                        error = "二进制存档头损坏。";
+                        return null;
+                    }
+                    int binVersion = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4, 4));
+                    if (binVersion <= 0)
+                    {
+                        error = "存档缺少有效版本号。";
+                        return null;
+                    }
+                    if (binVersion > CurrentVersion)
+                    {
+                        refusedNewer = true;
+                        error = $"存档版本过新（v{binVersion} > v{CurrentVersion}），请更新游戏后再读取。";
+                        return null;
+                    }
+                    int payloadLen = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(8, 4));
+                    uint expectedHash = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(12, 4));
+                    if (payloadLen <= 0 || BinaryHeaderSize + payloadLen != bytes.Length)
+                    {
+                        error = "二进制存档长度不匹配。";
+                        return null;
+                    }
+                    ReadOnlySpan<byte> payload = bytes.AsSpan(BinaryHeaderSize, payloadLen);
+                    if (ComputeFnv1a32(payload) != expectedHash)
+                    {
+                        error = "二进制存档校验和异常。";
+                        return null;
+                    }
+                    state = MemoryPackSerializer.Deserialize<CampaignState>(payload);
+                    if (state == null)
+                    {
+                        error = "二进制存档解析失败。";
+                        return null;
+                    }
                 }
-                if (probe.version > CurrentVersion)
+                else
                 {
-                    refusedNewer = true;
-                    error = $"存档版本过新（v{probe.version} > v{CurrentVersion}），请更新游戏后再读取。";
-                    return null;
-                }
+                    string raw = Encoding.UTF8.GetString(bytes);
+                    if (raw.Length > 0 && raw[0] == '\uFEFF') raw = raw.Substring(1);
+                    if (string.IsNullOrWhiteSpace(raw) || raw[0] != '{')
+                    {
+                        error = "存档格式损坏。";
+                        return null;
+                    }
 
-                var state = JsonUtility.FromJson<CampaignState>(raw);
-                if (state == null)
-                {
-                    error = "存档解析失败。";
-                    return null;
+                    var probe = JsonUtility.FromJson<VersionProbe>(raw);
+                    if (probe == null || probe.version <= 0)
+                    {
+                        error = "存档缺少有效版本号。";
+                        return null;
+                    }
+                    if (probe.version > CurrentVersion)
+                    {
+                        refusedNewer = true;
+                        error = $"存档版本过新（v{probe.version} > v{CurrentVersion}），请更新游戏后再读取。";
+                        return null;
+                    }
+
+                    state = JsonUtility.FromJson<CampaignState>(raw);
+                    if (state == null)
+                    {
+                        error = "存档解析失败。";
+                        return null;
+                    }
                 }
 
                 // Future schema migrations hook cleanly here in ascending order:
@@ -176,13 +380,18 @@ namespace RiverMarch.Campaign
             Stable.Restore(c.player);
             c.player.food = Math.Max(0, c.player.food);
             c.player.morale = Mathf.Clamp(c.player.morale, 0, 100);
+            c.player.packHorses = Mathf.Clamp(c.player.packHorses, 0, 24);
+            c.player.provisions ??= new FoodInventory();
+            c.player.provisions.Ensure();
+            ProvisionSystem.EnsurePlayerProvisions(c);
             c.player.troops ??= Roster.Create(5, 8, 3);
             c.player.troops.Ensure();
             SanitizeRoster(c.player.troops);
 
             c.renown = Math.Max(0, c.renown);
             c.training = Math.Max(0, c.training);
-            c.victories = Mathf.Clamp(c.victories, 0, 3);
+            c.victories = Math.Max(0, c.victories);
+            c.clearedLairs = Math.Max(0, c.clearedLairs);
             c.deliveries = Math.Max(0, c.deliveries);
             c.invitations = Mathf.Clamp(c.invitations, 0, c.deliveries);
             c.elapsed = IsFinite(c.elapsed) ? Mathf.Max(0f, c.elapsed) : 0f;
@@ -194,10 +403,13 @@ namespace RiverMarch.Campaign
             c.basis ??= new CargoInventory();
             c.cargo.Ensure();
             c.basis.Ensure();
+            c.EnsureCargoOrigins();
             for (int i = 0; i < CampaignConstants.GoodCount; i++)
             {
                 c.cargo.counts[i] = Math.Max(0, c.cargo.counts[i]);
                 c.basis.counts[i] = Math.Max(0, c.basis.counts[i]);
+                if (!IsFinite(c.cargoOriginX[i])) c.cargoOriginX[i] = 0f;
+                if (!IsFinite(c.cargoOriginY[i])) c.cargoOriginY[i] = 0f;
             }
 
             c.bag ??= ItemBag.CreateDefault();
@@ -229,7 +441,23 @@ namespace RiverMarch.Campaign
                     old.Ensure();
                     baseCity.garrison = Mathf.Clamp(old.garrison, 1, 250);
                     if (Enum.IsDefined(typeof(FactionId), old.faction)) baseCity.faction = old.faction;
+                    baseCity.playerOwned = old.playerOwned;
+                    baseCity.governorCompanionId = old.governorCompanionId ?? "";
                     RestoreTown(baseCity, old);
+                    // Preserve migrated or existing v3 modular chunk layout
+                    if (old.cityLayoutMigrated && old.citySummary != null && old.cityChunks != null && old.cityChunks.Count > 0)
+                    {
+                        baseCity.cityLayoutMigrated = true;
+                        baseCity.citySummary = old.citySummary;
+                        baseCity.cityChunks = old.cityChunks;
+                        baseCity.citySummary.cityId = baseCity.id;
+                        baseCity.citySummary.Ensure();
+                    }
+                    else
+                    {
+                        baseCity.cityLayoutMigrated = false;
+                        baseCity.MigrateLegacyCityLayout();
+                    }
                     int cap = CampaignRules.WarehouseCapacity(baseCity);
                     if (old.storesInitialized)
                     {
@@ -261,33 +489,36 @@ namespace RiverMarch.Campaign
                     c.enemies.RemoveAt(i);
                     continue;
                 }
-                e.troops ??= Roster.Create(6, 0, 2);
+                e.Ensure();
                 SanitizeRoster(e.troops);
-                if (e.id == "river") { e.x = 773f; e.y = 431f; }
             }
 
-            if (c.enemies.Count + c.victories != 3) return false;
-
-            if (c.officers == null || c.officers.Count != template.officers.Count)
+            if (c.officers == null || c.officers.Count == 0)
             {
                 c.officers = template.officers;
             }
             else
             {
-                for (int i = 0; i < c.officers.Count; i++)
+                for (int i = c.officers.Count - 1; i >= 0; i--)
                 {
                     LordData l = c.officers[i];
                     if (l == null || !IsFinite(l.x) || !IsFinite(l.y))
                     {
-                        c.officers[i] = template.officers[i];
+                        c.officers.RemoveAt(i);
                         continue;
                     }
-                    l.recovery = Mathf.Clamp(l.recovery, 0, 10);
+                    l.recovery = l.capturedByPlayer ? 999 : Mathf.Clamp(l.recovery, 0, 10);
                     l.troops ??= new Roster();
                     SanitizeRoster(l.troops);
                     l.destination ??= "";
                 }
             }
+            NobleSystem.EnsureState(c);
+            HeroProgressionSystem.Ensure(c);
+            ClanSystem.Ensure(c);
+            EconomySystem.Sanitize(c);
+            BanditEcologySystem.Sanitize(c);
+            ArmorySystem.Sanitize(c);
 
             if (string.IsNullOrEmpty(c.contractEnemyId) || c.enemies.Find(e => e.id == c.contractEnemyId) == null)
             {
@@ -393,6 +624,18 @@ namespace RiverMarch.Campaign
             city.families = Mathf.Clamp(old.families, 0, CampaignRules.GetNeighborhood(city).Beds);
             city.harvest = Mathf.Clamp(old.harvest, 0, CampaignRules.GranaryCapacity(city));
             city.revenue = Mathf.Clamp(old.revenue, 0, 300);
+            city.prosperity = old.prosperity > 0.1f ? Mathf.Clamp(old.prosperity, 15f, 95f) : city.prosperity;
+            city.ledgerPaidDay = old.ledgerPaidDay;
+            city.raidedDay = old.raidedDay;
+            city.armoryStockDay = old.armoryStockDay;
+            city.armoryStock = old.armoryStock != null ? new List<string>(old.armoryStock) : new List<string>();
+            city.foodStoresInitialized = old.foodStoresInitialized;
+            if (old.foodStores != null)
+            {
+                old.foodStores.Ensure();
+                city.foodStores = new FoodInventory();
+                Array.Copy(old.foodStores.counts, city.foodStores.counts, CampaignConstants.FoodKindCount);
+            }
         }
 
         private static int FindFirstEmptyPlot(CityData city)

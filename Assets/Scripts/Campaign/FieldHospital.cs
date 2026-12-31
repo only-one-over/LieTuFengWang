@@ -13,7 +13,11 @@ namespace RiverMarch.Campaign
             var before = state.player.troops;
             int lost = Math.Max(0, before.Total - survivors.Total);
             if (lost == 0) return;
-            int dead = (lost * 4 + 5) / 10;
+            bool hasSurgeon = NobleSystem.HasCompanionSkill(state, CompanionSkill.Surgery);
+            int medRed = HeroProgressionSystem.ComputeBonuses(state).DeathRateReductionPct;
+            int basePct = hasSurgeon ? 25 : 40;
+            int finalPct = Math.Max(10, basePct - medRed);
+            int dead = (lost * finalPct + 50) / 100;
             var city = CampaignRules.FindRetreatCity(state);
             if (city == null || !CampaignRules.IsCityAvailable(state, city)) return;
             // Round cumulative shares so a mixed force receives exactly the reported survivor count.
@@ -26,7 +30,11 @@ namespace RiverMarch.Campaign
                 city.wounded[kind] += target - placed;
                 placed = target;
             }
-            report.Add($"阵亡 {dead} 人，负伤 {placed} 人送至{city.name}。康复后可在该城军营归队。");
+            string medTag = hasSurgeon
+                ? $"（军医救治生效·阵亡率{finalPct}%）"
+                : (medRed > 0 ? $"（医术救治·阵亡率{finalPct}%）" : "");
+            report.Add($"阵亡 {dead} 人，负伤 {placed} 人送至{city.name}。康复后可在该城军营归队。{medTag}");
+            HeroProgressionSystem.GainSkillXp(state, HeroSkillKind.Medicine, Math.Min(40, lost * 4), report);
         }
 
         public static void Advance(CampaignState state)

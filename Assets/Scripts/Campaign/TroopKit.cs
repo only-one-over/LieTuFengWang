@@ -4,14 +4,13 @@ namespace RiverMarch.Campaign
     {
         public static int Kit(TroopKind kind) => kind switch
         {
-            TroopKind.Pikeman or TroopKind.Lancer or TroopKind.LiangRider or TroopKind.Qiang
-                or TroopKind.Sentinel or TroopKind.Vanguard => 1,
+            TroopKind.Pikeman or TroopKind.Lancer or TroopKind.LiangRider or TroopKind.Qiang => 1,
             TroopKind.Archer or TroopKind.Sharpshooter or TroopKind.Ranger or TroopKind.Longbow => 2,
             TroopKind.Crossbow or TroopKind.HeavyCrossbow or TroopKind.VanguardBow => 3,
-            TroopKind.Halberd or TroopKind.PalaceGuard => 4,
-            TroopKind.YellowGuard or TroopKind.Axe or TroopKind.Danyang or TroopKind.Shanyue => 5,
+            TroopKind.Halberd or TroopKind.PalaceGuard or TroopKind.Vanguard or TroopKind.Tiger => 4,
+            TroopKind.YellowGuard or TroopKind.Axe or TroopKind.Danyang or TroopKind.Shanyue or TroopKind.Cataphract => 5,
             TroopKind.HorseArcher or TroopKind.WhiteHorse or TroopKind.WolfRider => 6,
-            TroopKind.SiegeBow or TroopKind.Catapult => 7,
+            TroopKind.SiegeBow => 7,
             _ => 0
         };
 
@@ -46,7 +45,6 @@ namespace RiverMarch.Campaign
             int bow = r[TroopKind.Archer];
             if (siege)
             {
-                Shift(TroopKind.Archer,TroopKind.Catapult,System.Math.Min(1,bow/24));
                 Shift(TroopKind.Archer,TroopKind.SiegeBow,System.Math.Min(3,bow/9));
             }
             if (faction == FactionId.Bandit) Shift(TroopKind.Infantry,TroopKind.YellowGuard,foot/8);

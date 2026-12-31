@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RiverMarch.City;
 using UnityEngine;
 
 namespace RiverMarch.Campaign
@@ -10,6 +11,17 @@ namespace RiverMarch.Campaign
     /// </summary>
     public static class CampaignRules
     {
+        public static CampaignState CreateInitialCampaign(PlayerCulture culture, HeroCreationBuild build = null)
+        {
+            CultureDef cd = HeroProgressionSystem.GetCulture(culture);
+            CampaignState c = CreateInitialCampaign(cd.OfficerFallbackIndex);
+            c.playerCulture = culture;
+            c.player.troops = Roster.Create(cd.StartInfantry, cd.StartCavalry, cd.StartArcher);
+            c.news.Insert(0, $"出身【{cd.Name}】文化（{cd.BonusSummary}），整军起兵于诸境大陆！");
+            HeroProgressionSystem.ApplyCreationBuild(c, culture, build);
+            return c;
+        }
+
         public static CampaignState CreateInitialCampaign(int officerIndex = 0)
         {
             OfficerDef off = CampaignCatalog.Officers[Mathf.Clamp(officerIndex, 0, CampaignCatalog.Officers.Length - 1)];
@@ -32,9 +44,9 @@ namespace RiverMarch.Campaign
                 cargo = new CargoInventory(),
                 basis = new CargoInventory(),
                 bag = ItemBag.CreateDefault(),
-                worn = new Outfit(),
+                worn = new Outfit { weaponId = "sword_t1", shieldId = "shield_t1", armorId = "armor_t1" },
                 shipment = new ShipmentContract(),
-                news = new List<string> { "裂土纪元开启。圣冠王国、曜石古帝国、绯岚幕府与霜牙氏族鼎立于诸境大陆。" },
+                news = new List<string> { "旧王崩，四境裂。圣冠、曜石、绯岚、霜牙并立争锋。" },
                 player = new PartyState
                 {
                     name = off.Army,
@@ -93,17 +105,11 @@ namespace RiverMarch.Campaign
             };
             for (int i = 0; i < c.cities.Count; i++) EnsureStores(c.cities[i]);
 
-            c.officers = new List<LordData>
-            {
-                MakeLord(0, "圣冠大骑士·罗兰", FactionId.Wei,    1135f, 510f, "bridgekeep"),
-                MakeLord(1, "铁卫督军·加雷斯", FactionId.Wei,    1540f, 540f, "amberwall"),
-                MakeLord(2, "曜石执政·奥利安", FactionId.Shu,     560f, 640f, "highridge"),
-                MakeLord(3, "石扉重弩·马库斯", FactionId.Shu,     780f, 820f, "riverfort"),
-                MakeLord(4, "绯岚大名·织田信岚", FactionId.Wu,   1520f, 860f, "redmaple"),
-                MakeLord(5, "汐见剑豪·岚月",   FactionId.Wu,     1760f, 700f, "ferryport"),
-                MakeLord(6, "霜牙酋长·托尔芬", FactionId.Bandit, 1160f, 240f, "wolffort"),
-                MakeLord(7, "灰烬狼王·比约恩", FactionId.Bandit,  760f, 290f, "ashhearth"),
-            };
+            c.officers = NobleSystem.CreateInitialLords(c);
+            NobleSystem.EnsureState(c);
+            HeroProgressionSystem.Ensure(c, officerIndex);
+            ClanSystem.Ensure(c);
+            EconomySystem.EnsureTraders(c);
 
             var black = Roster.Create(7, 5, 3);
             black[TroopKind.Cataphract] = 1;
@@ -130,9 +136,15 @@ namespace RiverMarch.Campaign
                 float ex = c.enemies[i].x, ey = c.enemies[i].y;
                 SnapToSafeLand(c, ref ex, ref ey, 14f, 64f);
                 c.enemies[i].x = ex; c.enemies[i].y = ey;
+                c.enemies[i].targetX = ex; c.enemies[i].targetY = ey;
+                c.enemies[i].banditKind = i == 0 ? BanditArchetype.Looters : (i == 1 ? BanditArchetype.SteppeRaiders : BanditArchetype.ForestBandits);
+                c.enemies[i].speed = BanditEcologySystem.GetInfo(c.enemies[i].banditKind).BaseSpeed;
             }
 
             foreach (var party in c.enemies) TroopKit.Reinforce(party.troops,FactionId.Bandit,false);
+            BanditEcologySystem.InitializeEcology(c);
+            ProvisionSystem.EnsurePlayerProvisions(c);
+            ArmorySystem.Sanitize(c);
             return c;
         }
 
@@ -140,32 +152,6 @@ namespace RiverMarch.Campaign
         {
             id = id, name = name, faction = faction, kind = kind, x = x, y = y, garrison = garrison
         };
-
-        private static LordData MakeLord(int i, string name, FactionId faction, float x, float y, string dest)
-        {
-            var r = Roster.Create(32 + i * 2, 8 + (i % 3) * 4, 15);
-            r[TroopKind.Guard] = 3;
-            r[TroopKind.Runner] = 1;
-            r[TroopKind.Cataphract] = 1;
-            r[TroopKind.Sharpshooter] = 2;
-            r[TroopKind.Sentinel] = 1;
-            r[TroopKind.Tiger] = 1;
-            r[TroopKind.Ranger] = 1;
-            r[TroopKind.Vanguard] = 1;
-            r[TroopKind.Scout] = 2;
-            TroopKit.Reinforce(r,faction,false);
-            return new LordData
-            {
-                id = "lord" + i,
-                name = name,
-                faction = faction,
-                x = x,
-                y = y,
-                destination = dest,
-                recovery = 0,
-                troops = r
-            };
-        }
 
         // -------------------- World & Faction Helpers --------------------
 
@@ -201,8 +187,9 @@ namespace RiverMarch.Campaign
             return r;
         }
 
-        public static bool IsHostile(CampaignState c, CityData city) => c.hasPledge && c.pledge != city.faction;
-        public static bool IsCityAvailable(CampaignState c, CityData city) => !c.hasPledge || c.pledge == city.faction;
+        public static bool IsHostile(CampaignState c, CityData city) => c.hasPledge && c.pledge != city.faction && !city.playerOwned;
+        public static bool IsCityAvailable(CampaignState c, CityData city) => !IsHostile(c, city);
+        public static bool IsPlayerOwnedCity(CampaignState c, CityData city) => city != null && city.playerOwned;
 
         // CtxPilot shared/pass.ts, scaled to two short real-time capture objectives.
         public static int WallBonus(string cityId)
@@ -243,11 +230,15 @@ namespace RiverMarch.Campaign
             return c.cities[0];
         }
 
-        public static void CaptureCity(CampaignState c, CityData city, FactionId faction)
+        public static void CaptureCity(CampaignState c, CityData city, FactionId faction, bool byPlayer = false)
         {
             city.faction = faction;
+            city.playerOwned = byPlayer;
             city.garrison = 32;
-            AddNews(c, $"{CampaignCatalog.FactionBanner(faction)}军占领{city.name}");
+            city.prosperity = Mathf.Max(15f, city.prosperity - 12f);
+            AddNews(c, byPlayer
+                ? $"{c.player.name}攻克{city.name}，纳入己方领地！"
+                : $"{CampaignCatalog.FactionBanner(faction)}军占领{city.name}");
             bool allOwned = true;
             for (int i = 0; i < c.cities.Count; i++)
             {
@@ -262,6 +253,8 @@ namespace RiverMarch.Campaign
             lord.troops = new Roster();
             lord.destination = "";
             AddNews(c, $"{lord.name}败走，回营整编");
+            if (!lord.isPlayerClanParty && (c.day + lord.id.GetHashCode()) % 3 == 0)
+                BanditEcologySystem.TrySpawnDesertersFromDefeat(c, lord);
         }
 
         public static void ResolveFront(CampaignState c, EnemyParty army, bool win)
@@ -271,7 +264,7 @@ namespace RiverMarch.Campaign
                 CityData city = c.cities.Find(t => t.id == army.cityId);
                 if (city != null)
                 {
-                    if (win && c.hasPledge) CaptureCity(c, city, c.pledge);
+                    if (win) CaptureCity(c, city, c.hasPledge ? c.pledge : city.faction, byPlayer: true);
                     else city.garrison = Math.Max(1, army.troops.Total);
                 }
             }
@@ -280,11 +273,30 @@ namespace RiverMarch.Campaign
                 LordData lord = c.officers.Find(o => o.id == army.lordId);
                 if (lord != null)
                 {
-                    if (win) BeatLord(c, lord);
-                    else lord.troops = army.troops.Clone();
+                    if (win)
+                    {
+                        if (!lord.capturedByPlayer) BeatLord(c, lord);
+                    }
+                    else
+                    {
+                        lord.troops = army.troops.Clone();
+                    }
                 }
             }
         }
+
+        private static readonly Dictionary<string, CityBuildingDef> DefaultCityDefs = BuildDefaultCityDefMap();
+
+        private static Dictionary<string, CityBuildingDef> BuildDefaultCityDefMap()
+        {
+            var list = CityBuildingCatalog.CreateDefaultDefinitions();
+            var map = new Dictionary<string, CityBuildingDef>(list.Count, StringComparer.Ordinal);
+            for (int i = 0; i < list.Count; i++) map[list[i].id] = list[i];
+            return map;
+        }
+
+        private static CityBuildingDef ResolveDefaultCityDef(string id) =>
+            !string.IsNullOrEmpty(id) && DefaultCityDefs.TryGetValue(id, out var d) ? d : null;
 
         public static void SimulateWorldDay(CampaignState c)
         {
@@ -293,13 +305,35 @@ namespace RiverMarch.Campaign
                 CityData city = c.cities[i];
                 string completed = DevelopCity(city);
                 if (!string.IsNullOrEmpty(completed)) AddNews(c, completed);
+                if (!city.playerOwned)
+                {
+                    // AI cities automatically construct & upgrade along their assigned built-in template
+                    CityTemplateLibrary.TickAiCityDay(city, ResolveDefaultCityDef);
+                }
+                else
+                {
+                    // Player-owned cities advance construction queue & auto-build if a template blueprint is assigned
+                    city.Ensure();
+                    var pLayout = new CityLayoutState(city.citySummary, city.cityChunks);
+                    CityEconomySystem.AdvanceProductionTick(pLayout, ResolveDefaultCityDef, 1f);
+                    if (city.citySummary.autoBuildPolicy != AutoBuildPolicy.None || !string.IsNullOrEmpty(city.citySummary.templateId))
+                        CityEconomySystem.TryGovernorAutoBuild(pLayout, ResolveDefaultCityDef, out _);
+                }
                 ReplenishCity(city);
+                ProvisionSystem.RefreshCityFoodStores(city);
+                ArmorySystem.EnsureCityArmoryStock(c, city);
                 if (c.hasPledge && city.faction == c.pledge) c.player.gold += 10;
             }
 
             for (int i = 0; i < c.officers.Count; i++)
             {
                 LordData lord = c.officers[i];
+                if (lord.isPlayerClanParty) continue;
+                if (lord.capturedByPlayer)
+                {
+                    lord.aiState = LordAiState.Recovery;
+                    continue;
+                }
                 CityData nearestHome = null;
                 float homeDist = float.MaxValue;
                 for (int k = 0; k < c.cities.Count; k++)
@@ -312,35 +346,17 @@ namespace RiverMarch.Campaign
 
                 if (lord.recovery > 0)
                 {
+                    lord.aiState = LordAiState.Recovery;
                     if (nearestHome == null || --lord.recovery > 0) continue;
                     lord.x = nearestHome.x + 38f;
                     lord.y = nearestHome.y;
                     lord.troops = BuildMilitia(58);
+                    lord.aiState = LordAiState.Patrol;
                 }
 
                 int n = lord.troops.Total;
-                CityData target = null;
-                if (n < 45 && nearestHome != null)
-                {
-                    target = nearestHome;
-                }
-                else
-                {
-                    CityData prev = c.cities.Find(t => t.id == lord.destination && t.faction != lord.faction);
-                    if (prev != null) target = prev;
-                    else
-                    {
-                        float bestScore = float.MaxValue;
-                        for (int k = 0; k < c.cities.Count; k++)
-                        {
-                            CityData t = c.cities[k];
-                            if (t.faction == lord.faction) continue;
-                            float score = Distance(t.x, t.y, lord.x, lord.y) + t.garrison * 1.8f * (1f + WallBonus(t.id) / 100f);
-                            if (score < bestScore) { bestScore = score; target = t; }
-                        }
-                        if (target == null) target = nearestHome;
-                    }
-                }
+                NobleSystem.DecideLordBehavior(c, lord, nearestHome);
+                CityData target = c.cities.Find(t => t.id == lord.destination) ?? nearestHome;
                 if (target == null) continue;
                 lord.destination = target.id;
 
@@ -348,7 +364,7 @@ namespace RiverMarch.Campaign
                 for (int j = 0; j < c.officers.Count; j++)
                 {
                     LordData o = c.officers[j];
-                    if (o.recovery == 0 && o.faction != lord.faction && Distance(lord.x, lord.y, o.x, o.y) < 34f)
+                    if (o.recovery == 0 && !o.capturedByPlayer && !o.isPlayerClanParty && o.faction != lord.faction && Distance(lord.x, lord.y, o.x, o.y) < 34f)
                     {
                         opp = o;
                         break;
@@ -364,7 +380,7 @@ namespace RiverMarch.Campaign
                     continue;
                 }
 
-                if (Distance(lord.x, lord.y, target.x, target.y) > 1.5f) continue;
+                if (Distance(lord.x, lord.y, target.x, target.y) > 26f) continue;
 
                 if (target.faction == lord.faction)
                 {
@@ -393,7 +409,12 @@ namespace RiverMarch.Campaign
 
         // -------------------- Campaign Progression --------------------
 
-        public static int TroopCapacity(CampaignState c) => Math.Min(500, 36 + c.renown * 4 + (c.hasPledge ? 40 : 0));
+        public static int TroopCapacity(CampaignState c) =>
+            Math.Min(500, 36 + c.renown * 4 + (c.hasPledge ? 40 : 0)
+                + (NobleSystem.HasCompanionSkill(c, CompanionSkill.PrisonerMgmt) ? 12 : 0)
+                + (c.hiredCompanions != null ? c.hiredCompanions.Count * 2 : 0)
+                + HeroProgressionSystem.ComputeBonuses(c).TroopCapacityBonus
+                + ClanSystem.TroopCapacityBonus(c));
 
         public static (int food, int gold) DailyCost(CampaignState c, bool marching = true)
         {
@@ -405,22 +426,56 @@ namespace RiverMarch.Campaign
             {
                 wage += t.counts[i] * CampaignCatalog.Units[i].Wage;
             }
-            return (1 + n / 5 + forage, wage);
+            var hb = HeroProgressionSystem.ComputeBonuses(c);
+            int food = Math.Max(1, Mathf.RoundToInt((1 + n / 5 + forage) * (1f - hb.FoodReductionPct)));
+            int finalWage = Mathf.RoundToInt(wage * (1f - hb.WageReductionPct));
+            return (food, finalWage);
         }
 
         public static string AdvanceDay(CampaignState c, bool marching = true)
         {
-            if (!marching) MoveLords(c, CampaignConstants.DaySeconds);
+            if (!marching)
+            {
+                MoveLords(c, CampaignConstants.DaySeconds);
+                EconomySystem.MoveTraders(c, CampaignConstants.DaySeconds);
+                BanditEcologySystem.MoveBandits(c, CampaignConstants.DaySeconds);
+            }
             c.day++;
             FieldHospital.Advance(c);
             PartyState p = c.player;
             var (foodCost, goldCost) = DailyCost(c, marching);
-            bool shortage = p.food < foodCost || p.gold < goldCost;
-            p.food = Math.Max(0, p.food - foodCost);
+            var (foodShortage, varietyMorale) = ProvisionSystem.ConsumeDailyRations(c, foodCost);
+            bool shortage = foodShortage || p.gold < goldCost;
             p.gold = Math.Max(0, p.gold - goldCost);
-            p.morale = Mathf.Clamp(p.morale + (shortage ? -12 : 1), 0, 100);
+            p.morale = Mathf.Clamp(p.morale + (shortage ? -12 : (1 + varietyMorale)), 0, 100);
             SimulateWorldDay(c);
-            return shortage ? "粮饷不足，士气下降。" : "";
+            var hb = HeroProgressionSystem.ComputeBonuses(c);
+            if (hb.DailyTrainingBonus > 0) c.training += hb.DailyTrainingBonus;
+            string compMsg = NobleSystem.TickCompanionDaily(c);
+            string questMsg = NobleSystem.TickQuestsDaily(c);
+            string clanMsg = ClanSystem.TickDaily(c);
+            int workshopInc = EconomySystem.TickWorkshopsDaily(c);
+            var (caravanInc, caravanMsg) = EconomySystem.TickTradersDaily(c);
+            BanditEcologySystem.TickDaily(c);
+            c.clan.dailyClanIncome += workshopInc + caravanInc;
+            var notes = new List<string>(7);
+            if (marching)
+            {
+                HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Pathfinding, 12, notes);
+                HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Leadership, 8, notes);
+                if (p.troops.Horses > 0 || p.mountId > 0)
+                    HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Riding, 6, notes);
+            }
+            else
+            {
+                HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Medicine, 6, notes);
+            }
+            if (shortage) notes.Insert(0, "粮饷不足，士气下降。");
+            if (!string.IsNullOrEmpty(compMsg)) notes.Add(compMsg);
+            if (!string.IsNullOrEmpty(questMsg)) notes.Add(questMsg);
+            if (!string.IsNullOrEmpty(clanMsg)) notes.Add(clanMsg);
+            if (!string.IsNullOrEmpty(caravanMsg)) notes.Add(caravanMsg);
+            return notes.Count > 0 ? string.Join(" ", notes) : "";
         }
 
         public static Branch LocalBranch(CityData city) => city.id switch
@@ -436,16 +491,18 @@ namespace RiverMarch.Campaign
             return LocalBranch(city) == branch ? Mathf.Max(1, Mathf.RoundToInt(price * .8f)) : price;
         }
 
-        public static int RecruitLimit(CampaignState c, CityData city, Branch branch)
-        {
-            if (!IsCityAvailable(c, city)) return 0;
-            int minReserve = city.kind switch
+        public static int GarrisonReserve(CityData city) => city.kind switch
             {
                 SettlementKind.City => 50,
                 SettlementKind.Castle => 25,
                 SettlementKind.Village => 8,
                 _ => 15
             };
+
+        public static int RecruitLimit(CampaignState c, CityData city, Branch branch)
+        {
+            if (!IsCityAvailable(c, city)) return 0;
+            int minReserve = GarrisonReserve(city);
             int slots = Mathf.Min(city.garrison - minReserve, TroopCapacity(c) - c.player.troops.Total);
             return Mathf.Max(0, Mathf.Min(slots, c.player.gold / RecruitCost(city, branch)));
         }
@@ -456,7 +513,8 @@ namespace RiverMarch.Campaign
             UnitDef u = CampaignCatalog.Units[(int)kind];
             if (!IsCityAvailable(c, city)) return "此城为敌城，无法招募。";
             if (c.player.troops.Total >= TroopCapacity(c)) return "编制已满。";
-            if (city.garrison <= 60) return "守军需留守六十人。";
+            int reserve = GarrisonReserve(city);
+            if (city.garrison <= reserve) return $"守军需留守{reserve}人。";
             int price = RecruitCost(city, branch);
             if (c.player.gold < price) return "军资不足。";
             city.garrison--;
@@ -465,15 +523,23 @@ namespace RiverMarch.Campaign
             return $"{u.Name}一人入伍。";
         }
 
+        public static int PromotionCost(PromotionPath path)
+        {
+            int original = CampaignCatalog.Units[(int)path.From].Cost;
+            int target = CampaignCatalog.Units[(int)path.To].Cost;
+            return Mathf.Max((target + 1) / 2, target - Mathf.RoundToInt(original * .6f));
+        }
+
         public static string Promote(CampaignState c, PromotionPath path)
         {
             UnitDef from = CampaignCatalog.Units[(int)path.From];
             UnitDef to = CampaignCatalog.Units[(int)path.To];
             if (c.player.troops[path.From] <= 0) return $"缺少可晋升的{from.Name}。";
             if (c.training < path.Points) return "历练不足，可参加操练或实战。";
-            if (c.player.gold < to.Cost) return "军资不足。";
+            int fee = PromotionCost(path);
+            if (c.player.gold < fee) return "军资不足。";
             c.training -= path.Points;
-            c.player.gold -= to.Cost;
+            c.player.gold -= fee;
             c.player.troops[path.From]--;
             c.player.troops[path.To]++;
             return $"{from.Name}一人晋升为{to.Name}。";
@@ -499,11 +565,14 @@ namespace RiverMarch.Campaign
             if (!rest)
             {
                 c.player.food += 20;
+                ProvisionSystem.SyncExternalFoodDelta(c);
                 return "补入粮草二十份。";
             }
             string warning = AdvanceDay(c, false);
-            if (string.IsNullOrEmpty(warning)) c.player.morale = Math.Min(100, c.player.morale + 14);
-            return string.IsNullOrEmpty(warning) ? "休整一日，士气恢复。" : warning;
+            int restGain = 14 + HeroProgressionSystem.ComputeBonuses(c).RestMoraleBonus;
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Medicine, 10);
+            if (string.IsNullOrEmpty(warning)) c.player.morale = Math.Min(100, c.player.morale + restGain);
+            return string.IsNullOrEmpty(warning) ? $"休整一日，士气恢复 +{restGain}。" : warning;
         }
 
         public static string PledgeTo(CampaignState c, FactionId faction)
@@ -527,43 +596,95 @@ namespace RiverMarch.Campaign
             return best;
         }
 
-        public static void SettleBattle(CampaignState c, EnemyParty enemy, BattleResultKind result, Roster allies, Roster foes)
+        public static void SettleBattle(CampaignState c, EnemyParty enemy, BattleResultKind result, Roster allies, Roster foes, int heroKills = 0)
         {
             int losses = Math.Max(0, c.player.troops.Total - allies.Total);
             int kills = Math.Max(0, enemy.troops.Total - foes.Total);
             enemy.troops = foes.Clone();
-
-            bool fieldBattle = enemy.IsLord || enemy.IsCity;
-            ResolveFront(c, enemy, result == BattleResultKind.Victory);
+            var hb = HeroProgressionSystem.ComputeBonuses(c);
 
             var lines = new List<string>
             {
                 $"{enemy.name} · {CampaignCatalog.ResultName(result)}",
-                $"我军损失 {losses} 人，歼敌 {kills} 人"
+                $"我军损失 {losses} 人，歼敌 {kills} 人" + (heroKills > 0 ? $"（主将亲斩 {heroKills} 人）" : "")
             };
+
+            bool isTraderRaid = enemy.id != null && enemy.id.StartsWith("trader_", StringComparison.Ordinal);
+            bool isLairAssault = enemy.IsLairAssault;
+            bool isVillageRaid = enemy.IsVillageRaid;
+            bool fieldBattle = enemy.IsLord || enemy.IsCity || isTraderRaid || isLairAssault || isVillageRaid;
+            if (enemy.IsLord && result == BattleResultKind.Victory)
+            {
+                LordData defeated = c.officers.Find(o => o.id == enemy.lordId);
+                if (defeated != null)
+                {
+                    NobleSystem.AddRelation(c, defeated.id, -8);
+                    NobleSystem.TryCaptureDefeatedLord(c, defeated, lines);
+                }
+            }
+            ResolveFront(c, enemy, result == BattleResultKind.Victory);
+
             FieldHospital.Admit(c, allies, lines);
             c.player.troops = allies.Clone();
             int xp = Math.Min(36, kills + (result == BattleResultKind.Victory ? 5 : 0));
             c.training += xp;
             if (xp > 0) lines.Add($"全军历练 +{xp}，可在城中军营晋升。");
 
+            // Hero Bannerlord-style battle XP & skill growth
+            var progNotices = new List<string>();
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Melee, 12 + heroKills * 10 + Math.Min(30, kills), progNotices);
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Riding, 8 + heroKills * 5, progNotices);
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Leadership, (result == BattleResultKind.Victory ? 24 : 10) + Math.Min(20, kills / 2), progNotices);
+            HeroProgressionSystem.GainHeroXp(c, (result == BattleResultKind.Victory ? 45 : 15) + heroKills * 14 + kills * 2, progNotices);
+            for (int pi = 0; pi < progNotices.Count; pi++) lines.Add(progNotices[pi]);
+
             if (result == BattleResultKind.Victory)
             {
                 lines.Add(CollectLoot(c, enemy, kills));
+                if (isTraderRaid)
+                {
+                    string traderLoot = EconomySystem.CollectTraderBattleLoot(c, enemy.id);
+                    if (!string.IsNullOrEmpty(traderLoot)) lines.Add(traderLoot);
+                }
+                else if (isLairAssault)
+                {
+                    string lairRes = BanditEcologySystem.ClearLair(c, enemy.assaultLairId);
+                    if (!string.IsNullOrEmpty(lairRes)) lines.Add(lairRes);
+                }
+                else if (isVillageRaid)
+                {
+                    CityData raidedVil = c.cities.Find(t => t.id == enemy.raidVillageCityId);
+                    string raidRes = BanditEcologySystem.CompleteVillageRaid(c, raidedVil);
+                    if (!string.IsNullOrEmpty(raidRes)) lines.Add(raidRes);
+                }
+                else if (!fieldBattle)
+                {
+                    string stolenLoot = BanditEcologySystem.CollectBanditStolenLoot(c, enemy);
+                    if (!string.IsNullOrEmpty(stolenLoot)) lines.Add(stolenLoot);
+                }
                 int bonus = c.contractEnemyId == enemy.id ? CampaignConstants.BountyGold : 0;
                 if (bonus > 0) c.contractEnemyId = "";
                 c.enemies.RemoveAll(e => e.id == enemy.id);
-                if (!fieldBattle) c.victories = Math.Min(3, c.victories + 1);
-                int renownGain = enemy.IsCity ? 12 : (enemy.IsLord ? 6 : 3);
+                if (!fieldBattle) c.victories++;
+                int baseRenown = enemy.IsCity ? 12 : (isLairAssault ? 6 : (enemy.IsLord ? 6 : 3));
+                int renownGain = Math.Max(1, Mathf.RoundToInt(baseRenown * hb.RenownGainMult));
                 c.renown += renownGain;
-                lines.Add(enemy.IsCity ? "城池易主，声望 +12" : $"声望 +{renownGain}");
+                lines.Add(enemy.IsCity ? $"城池易主，声望 +{renownGain}" : $"声望 +{renownGain}");
                 int reward = 80 + kills * 10 + bonus;
+                bool hasLooter = NobleSystem.HasCompanionSkill(c, CompanionSkill.Looting);
+                float lootMult = (hasLooter ? 1.35f : 1f) * hb.LootGoldMult;
+                reward = Mathf.RoundToInt(reward * lootMult);
                 c.player.gold += reward;
                 c.player.food += 12;
+                ProvisionSystem.SyncExternalFoodDelta(c);
                 c.player.morale = Math.Min(100, c.player.morale + 8);
-                lines.Add($"军资 +{reward}，粮草 +12" + (bonus > 0 ? $"（含悬赏 {bonus}）" : ""));
-                if (!fieldBattle && c.enemies.Count == 0)
-                    lines.Add("三路匪患已平。可投军夺城，继续沙盒征途。");
+                lines.Add($"军资 +{reward}，粮草 +12"
+                    + (bonus > 0 ? $"（含悬赏 {bonus}）" : "")
+                    + (lootMult > 1.01f ? $"（劫掠 ×{lootMult:F2}）" : ""));
+                string questDone = NobleSystem.OnBattleVictory(c, enemy);
+                if (!string.IsNullOrEmpty(questDone)) lines.Add(questDone);
+                if (!fieldBattle && c.enemies.Count == 0 && c.lairs.Count == 0)
+                    lines.Add("四境匪患暂已肃清。可投军夺城，继续沙盒征途。");
             }
             else
             {
@@ -572,7 +693,7 @@ namespace RiverMarch.Campaign
                     EnemyParty live = c.enemies.Find(e => e.id == enemy.id);
                     if (live != null) live.troops = foes.Clone();
                 }
-                int penalty = result == BattleResultKind.Defeat ? c.player.gold / 5 : 0;
+                int penalty = result == BattleResultKind.Defeat ? Mathf.RoundToInt((c.player.gold / 5) * hb.DefeatPenaltyMult) : 0;
                 c.player.gold = Math.Max(0, c.player.gold - penalty);
                 c.player.morale = Math.Max(0, c.player.morale - (penalty > 0 ? 15 : 5));
                 CityData city = FindRetreatCity(c);
@@ -606,7 +727,10 @@ namespace RiverMarch.Campaign
                     armor = c.worn.armor,
                     boots = c.worn.boots,
                     saddle = c.worn.saddle,
-                    token = c.worn.token
+                    token = c.worn.token,
+                    weaponId = c.worn.weaponId,
+                    shieldId = c.worn.shieldId,
+                    armorId = c.worn.armorId
                 },
                 PlayerMorale = c.player.morale,
                 PlayerArmyName = c.player.name
@@ -707,7 +831,9 @@ namespace RiverMarch.Campaign
             float n = Math.Max(1, t.Total);
             float cav = 1f + (t[TroopKind.Cavalry] * 0.56f
                             + t[TroopKind.Scout] * 0.75f
-                            + (t[TroopKind.Cataphract] + t[TroopKind.Tiger] + t[TroopKind.Lancer]) * 0.29f
+                            + (t[TroopKind.WhiteHorse] + t[TroopKind.HorseArcher]) * 0.60f
+                            + (t[TroopKind.Qiang] + t[TroopKind.Lancer] + t[TroopKind.WolfRider]) * 0.42f
+                            + (t[TroopKind.Cataphract] + t[TroopKind.Tiger] + t[TroopKind.LiangRider]) * 0.29f
                             + (t[TroopKind.Runner] + t[TroopKind.Vanguard]) * 0.14f
                             - (t[TroopKind.Guard] + t[TroopKind.Sentinel]) * 0.12f) / n;
             float size = 1f / (1f + Mathf.Sqrt(n) * 0.032f);
@@ -724,7 +850,10 @@ namespace RiverMarch.Campaign
             float supply = c.player.food > 0 ? 1f : 0.72f;
             float token = c.worn.token == GearId.Seal ? 1.1f : 1f;
             float pace = Mathf.Lerp(1f, Stable.Speed(c), .25f);
-            float speed = 52f * cav * size * morale * cargo * supply * road * token * pace;
+            float compPace = (NobleSystem.HasCompanionSkill(c, CompanionSkill.Pathfinding) ? 1.14f : 1f)
+                           * (NobleSystem.HasCompanionSkill(c, CompanionSkill.Spotting) ? 1.08f : 1f)
+                           * HeroProgressionSystem.ComputeBonuses(c).MapSpeedMult;
+            float speed = 52f * cav * size * morale * cargo * supply * road * token * pace * compPace * ProvisionSystem.HerdSpeedMult(c);
             return new TravelInfo
             {
                 Speed = speed,
@@ -756,8 +885,10 @@ namespace RiverMarch.Campaign
         public static float LordSpeed(CampaignState c, LordData lord)
         {
             var (cav, size) = CompositionFactor(lord.troops);
-            float command = HanRecords.Lords.TryGetValue(lord.name, out var profile)
-                ? 1f + (profile.command - 80) * .004f : 1f;
+            NobleProfile np = NobleSystem.FindProfile(lord.id);
+            float command = np != null
+                ? 1f + (np.Command - 80) * .004f
+                : (HanRecords.Lords.TryGetValue(lord.name, out var profile) ? 1f + (profile.command - 80) * .004f : 1f);
             return 14f * cav * size * command * TerrainAt(c, lord.x, lord.y).factor;
         }
 
@@ -795,11 +926,22 @@ namespace RiverMarch.Campaign
             for (int i = 0; i < c.officers.Count; i++)
             {
                 LordData lord = c.officers[i];
-                if (lord.recovery > 0) continue;
-                CityData dest = c.cities.Find(t => t.id == lord.destination);
-                if (dest == null) continue;
+                if (lord.recovery > 0 || lord.capturedByPlayer) continue;
+                float tx, ty;
+                if (lord.isPlayerClanParty && lord.clanStance == ClanPartyStance.EscortPlayer)
+                {
+                    tx = c.player.x + 22f;
+                    ty = c.player.y + 12f;
+                }
+                else
+                {
+                    CityData dest = c.cities.Find(t => t.id == lord.destination);
+                    if (dest == null) continue;
+                    tx = dest.x;
+                    ty = dest.y;
+                }
                 float lx = lord.x, ly = lord.y;
-                MoveTowards(ref lx, ref ly, dest.x, dest.y, LordSpeed(c, lord) * dtSeconds);
+                MoveTowards(ref lx, ref ly, tx, ty, LordSpeed(c, lord) * dtSeconds);
                 if (CampaignReliefMath.WaterSdf(lx, ly) < 4f && CampaignReliefMath.RoadDistance(c, lx, ly) > 12f)
                 {
                     // Avoid wading off-road straight through deep river channels
@@ -836,47 +978,28 @@ namespace RiverMarch.Campaign
 
         public static int CargoHoldCapacity(CampaignState c) =>
             24 + c.player.troops.Horses / 2 + (c.worn.saddle == GearId.Pannier ? 12 : 0)
-            + (Stable.Breed(c) == 0 ? 10 : 0);
+            + (Stable.Breed(c) == 0 ? 10 : 0)
+            + ProvisionSystem.HerdCargoBonus(c)
+            + HeroProgressionSystem.ComputeBonuses(c).CargoBonus;
 
         public static CargoInventory EnsureStores(CityData city)
         {
             city.Ensure();
             if (!city.storesInitialized)
             {
-                city.storesInitialized = true;
-                GoodKind spec = Specialty(city);
-                for (int i = 0; i < CampaignConstants.GoodCount; i++)
-                {
-                    GoodKind g = (GoodKind)i;
-                    city.stores[g] = g == spec ? 70 : 18 + ((int)city.x + CampaignCatalog.Wares[i].BasePrice) % 18;
-                }
+                EconomySystem.InitializeCityStores(city);
             }
             return city.stores;
         }
 
         public static void ReplenishCity(CityData city)
         {
-            CargoInventory stock = EnsureStores(city);
-            GoodKind spec = Specialty(city);
-            int cap = WarehouseCapacity(city);
-            int mill = BuildingLevel(city, BuildingKind.Mill);
-            for (int i = 0; i < CampaignConstants.GoodCount; i++)
-            {
-                GoodKind g = (GoodKind)i;
-                int delta = g == spec
-                    ? (stock[g] < 74 + mill * 5 ? SpecialtyOutput(city) : -1)
-                    : (stock[g] > 14 ? -2 : 1);
-                stock[g] = Mathf.Clamp(stock[g] + delta, 0, cap);
-            }
+            EconomySystem.TickCityStockAndProsperity(city);
         }
 
-        public static MarketQuote GetMarket(CityData city, GoodKind good, int overrideStock = -1)
+        public static MarketQuote GetMarket(CityData city, GoodKind good, int overrideStock = -1, CampaignState state = null)
         {
-            int stock = overrideStock >= 0 ? overrideStock : EnsureStores(city)[good];
-            int baseP = CampaignCatalog.Wares[(int)good].BasePrice;
-            int price = Mathf.RoundToInt(baseP * (1.52f - Mathf.Min(90, stock) * 0.013f));
-            int bid = price - Mathf.CeilToInt(baseP * 0.12f);
-            return new MarketQuote { Stock = stock, BuyPrice = price, SellPrice = bid };
+            return EconomySystem.BuildMarketQuote(city, good, overrideStock, state);
         }
 
         public static TradeQuote QuoteTrade(CampaignState c, CityData city, GoodKind good, bool buy, int count)
@@ -888,10 +1011,11 @@ namespace RiverMarch.Campaign
                 : Math.Min(c.cargo[good], Math.Max(0, WarehouseCapacity(city) - stock));
             int qty = 0, total = 0;
             int cap = Math.Min(count, limit);
+            float edge = EconomySystem.ComputePlayerTradeEdge(c);
             while (qty < cap)
             {
-                MarketQuote m = GetMarket(city, good, stock + (buy ? -qty : qty));
-                int next = total + (buy ? m.BuyPrice : m.SellPrice);
+                int unitPrice = EconomySystem.ComputeUnitTradePrice(c, city, good, buy, stock + (buy ? -qty : qty), edge);
+                int next = total + unitPrice;
                 if (buy && next > c.player.gold) break;
                 qty++;
                 total = next;
@@ -903,17 +1027,36 @@ namespace RiverMarch.Campaign
         {
             TradeQuote q = QuoteTrade(c, city, good, buy, count);
             if (q.Quantity <= 0) return buy ? "库存、军资或剩余载重不足。" : "无货可售或城中已满仓。";
+            c.EnsureCargoOrigins();
+            float farBonusPct = !buy ? EconomySystem.FarPremium(c, city, good) * 100f : 0f;
+            if (buy) EconomySystem.NoteCargoOrigin(c, good, city.x, city.y, q.Quantity);
+
             int delta = buy ? q.Quantity : -q.Quantity;
             int cost = buy ? 0 : Mathf.RoundToInt((float)c.basis[good] * q.Quantity / Math.Max(1, c.cargo[good]));
             c.basis[good] += buy ? q.TotalGold : -cost;
             c.cargo[good] += delta;
+            if (!buy && c.cargo[good] <= 0)
+            {
+                c.cargoOriginX[(int)good] = 0f;
+                c.cargoOriginY[(int)good] = 0f;
+            }
             EnsureStores(city)[good] -= delta;
             c.player.gold += buy ? -q.TotalGold : q.TotalGold;
             if (!buy) c.profit += q.TotalGold - cost;
             string name = CampaignCatalog.Wares[(int)good].Name;
-            return buy
+            string farTag = (!buy && farBonusPct >= 2f) ? $"（远途溢价 +{farBonusPct:F0}%）" : "";
+            string res = buy
                 ? $"买入{name} × {q.Quantity}　军资 -{q.TotalGold}"
-                : $"卖出{name} × {q.Quantity}　军资 +{q.TotalGold}　盈亏 {q.TotalGold - cost}";
+                : $"卖出{name} × {q.Quantity}　军资 +{q.TotalGold}　盈亏 {q.TotalGold - cost}{farTag}";
+            var tradeNotes = new List<string>();
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Trade, Math.Max(4, q.Quantity * 5), tradeNotes);
+            if (tradeNotes.Count > 0) res += "\n" + string.Join(" ", tradeNotes);
+            if (buy)
+            {
+                string questDone = NobleSystem.OnTradeBought(c, city, good, q.Quantity);
+                if (!string.IsNullOrEmpty(questDone)) res += "\n" + questDone;
+            }
+            return res;
         }
 
         public static List<ShipmentContract> GetShipmentOffers(CampaignState c, CityData from)
@@ -996,8 +1139,12 @@ namespace RiverMarch.Campaign
             c.bag.AddSpoil(SpoilId.Timber, timber);
             c.shipment = new ShipmentContract();
             string goodName = CampaignCatalog.Wares[(int)job.good].Name;
+            var shipNotes = new List<string>();
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Trade, 28, shipNotes);
+            HeroProgressionSystem.GainSkillXp(c, HeroSkillKind.Pathfinding, 18, shipNotes);
             string msg = $"{city.name}签收{goodName} × {job.count}　军资 +{job.payment}　盈亏 {job.payment - cost}　声望 +1　灯帖 +1"
-                       + (timber > 0 ? $"　营木 +{timber}" : "　迟交，无营木奖励");
+                       + (timber > 0 ? $"　营木 +{timber}" : "　迟交，无营木奖励")
+                       + (shipNotes.Count > 0 ? "\n" + string.Join(" ", shipNotes) : "");
             AddNews(c, msg);
             return msg;
         }
@@ -1098,14 +1245,18 @@ namespace RiverMarch.Campaign
             GetNeighborhood(city).Fruit
             + (HanRecords.Cities.TryGetValue(city.id, out var region) ? region.farm / 150 : 0)
             + 6 * BuildingLevel(city, BuildingKind.Farm)
-            + (AreBuildingsAdjacent(city, BuildingKind.Farm, BuildingKind.Mill) ? 3 : 0);
+            + (AreBuildingsAdjacent(city, BuildingKind.Farm, BuildingKind.Mill) ? 3 : 0)
+            + (ClanSystem.HasGovernor(city) ? 4 : 0);
 
-        public static int IncomeDaily(CityData city) =>
-            (city.festival > 0 ? 20 : 0)
-            + (HanRecords.Cities.TryGetValue(city.id, out var region) ? region.trade / 100 : 0)
-            + GetNeighborhood(city).Tax
-            + 10 * BuildingLevel(city, BuildingKind.Guild)
-            + (AreBuildingsAdjacent(city, BuildingKind.Guild, BuildingKind.Granary) ? 5 : 0);
+        public static int IncomeDaily(CityData city)
+        {
+            int raw = (city.festival > 0 ? 20 : 0)
+                + (HanRecords.Cities.TryGetValue(city.id, out var region) ? region.trade / 100 : 0)
+                + GetNeighborhood(city).Tax
+                + 10 * BuildingLevel(city, BuildingKind.Guild)
+                + (AreBuildingsAdjacent(city, BuildingKind.Guild, BuildingKind.Granary) ? 5 : 0);
+            return ClanSystem.HasGovernor(city) ? Mathf.RoundToInt(raw * 1.35f) : raw;
+        }
 
         public static int SpecialtyOutput(CityData city) => 4 + 3 * BuildingLevel(city, BuildingKind.Mill);
 
@@ -1267,6 +1418,8 @@ namespace RiverMarch.Campaign
                           : enemy.id == "river" ? new[] { GearId.Pannier }
                           : new[] { GearId.Boots };
             AddGear(pool[(c.day + kills) % pool.Length]);
+            string equipDrop = ArmorySystem.RollBattleEquipmentDrop(c, enemy, kills);
+            if (!string.IsNullOrEmpty(equipDrop)) drops.Add($"军械 {equipDrop}");
             Stable.Award(c, enemy, kills, drops);
             return "缴获　" + string.Join("、", drops);
         }

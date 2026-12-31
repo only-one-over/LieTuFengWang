@@ -329,7 +329,7 @@ namespace RiverMarch.Editor
             var baseMap = new (string state, string clip)[]
             {
                 ("idle", "HumanM@CombatIdle1H01"),
-                ("walk", "HumanM@StrafeRun01_ForwardLeft"),
+                ("walk", "HumanM@Walk01_Forward"),
                 ("charge", "HumanM@Sprint01_Forward"),
                 ("sprint", "HumanM@Sprint01_Forward"),
                 ("strafe_left", "HumanM@StrafeRun01_Left"),

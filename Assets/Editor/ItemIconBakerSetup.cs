@@ -57,9 +57,9 @@ namespace RiverMarch.Editor
                 ("gear_6",  KingdomModels + "/SM_Prop_Bag_Explorer_01.fbx",        new Vector3(12f, -30f, 0f),   1.08f), // 布鞍
                 ("gear_7",  KingdomModels + "/SM_Item_Horseshoe_01.fbx",           new Vector3(18f, -35f, 18f),  1.10f), // 精鞍
                 ("gear_8",  KingdomModels + "/SM_Prop_Chest_01.fbx",               new Vector3(16f, -34f, 0f),   1.10f), // 驮箱
-                ("gear_9",  KingdomModels + "/SM_Item_Parchment_01.fbx",           new Vector3(18f, -28f, -18f), 1.08f), // 平安结/符券
-                ("gear_10", KingdomModels + "/SM_Item_Ring_01.fbx",                new Vector3(24f, -35f, -12f), 1.10f), // 官印/戒
-                ("gear_11", KingdomModels + "/SM_Item_Necklace_Hanging_01.fbx",    new Vector3(14f, -22f, 0f),   1.08f), // 玉佩
+                ("gear_9",  KingdomModels + "/SM_Item_Pouch_01.fbx",                 new Vector3(16f, -24f, 0f),    1.10f), // 平安结/香囊符袋
+                ("gear_10", KingdomModels + "/SM_Item_Wargames_Piece_01.fbx",        new Vector3(16f, -28f, 0f),    1.12f), // 行商印/令牌印章
+                ("gear_11", KingdomModels + "/SM_Item_Bracelet_02.fbx",              new Vector3(24f, -32f, -10f),  1.10f), // 白玉环
             };
 
             Material mcAeMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/ThirdParty/Synty/MultiCiv/Generated/MC_AncientEmpire_URP.mat");
@@ -177,17 +177,19 @@ namespace RiverMarch.Editor
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
 
-            string[] targets = { "Chr_Torso_Male_00", "Chr_Torso_Male_04", "Chr_Torso_Male_08" };
+            // Bake gear_0..2 directly from LabGearVisualMap.ArmorTorsoIndices so icons match in-battle hero 1:1!
+            var allSmrs = inst.GetComponentsInChildren<SkinnedMeshRenderer>(true).OrderBy(s => s.name, StringComparer.Ordinal).ToArray();
+            var torsoSmrs = allSmrs.Where(r => r.name.Contains("Chr_Torso_Male")).ToArray();
             bool any = false;
-            for (int t = 0; t < targets.Length; t++)
+            for (int t = 0; t < LabGearVisualMap.ArmorTorsoIndices.Length && torsoSmrs.Length > 0; t++)
             {
-                SkinnedMeshRenderer match = null;
-                foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                foreach (var smr in allSmrs)
                 {
                     smr.enabled = false;
                     smr.gameObject.SetActive(false);
-                    if (smr.name.Contains(targets[t]) && match == null) match = smr;
                 }
+                int ti = Mathf.Clamp(LabGearVisualMap.ArmorTorsoIndices[t], 0, torsoSmrs.Length - 1);
+                SkinnedMeshRenderer match = torsoSmrs[ti];
                 if (match == null || match.sharedMesh == null) continue;
 
                 // Bake clean static snapshot of the torso mesh so bounds & angle are exact
@@ -199,7 +201,8 @@ namespace RiverMarch.Editor
                 proxy.AddComponent<MeshFilter>().sharedMesh = snap;
                 var mr = proxy.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = heroMat;
-                if (RenderTransparentIcon(proxy, heroMat, heroPal, t == 2 ? new Color(0.95f, 0.85f, 0.68f) : new Color(0.90f, 0.87f, 0.82f),
+                Color tint = t == 2 ? new Color(0.96f, 0.86f, 0.68f) : (t == 1 ? new Color(0.84f, 0.88f, 0.94f) : new Color(0.76f, 0.86f, 0.80f));
+                if (RenderTransparentIcon(proxy, heroMat, heroPal, tint,
                         new Vector3(10f, 162f, 0f), 1.12f, Path.Combine(OutDir, $"gear_{t}.png"), 160))
                 {
                     baked++;
@@ -209,11 +212,10 @@ namespace RiverMarch.Editor
                 UnityEngine.Object.DestroyImmediate(snap);
             }
 
-            // Upgrade LabMenu armor (gear_0..2), boots/legs (gear_3..5), and horse tack (gear_6..8) to literal 3D icons!
-            var smrs = inst.GetComponentsInChildren<SkinnedMeshRenderer>(true).OrderBy(s => s.name, StringComparer.Ordinal).ToArray();
-            var legL = smrs.Where(r => r.name.Contains("Chr_LegLeft_Male")).ToArray();
-            var legR = smrs.Where(r => r.name.Contains("Chr_LegRight_Male")).ToArray();
-            int[] bootIndices = { 2, Mathf.Min(6, legL.Length - 1), Mathf.Min(12, legL.Length - 1) };
+            // Upgrade LabMenu boots/legs (gear_3..5) from LabGearVisualMap.BootLegIndices (exact 1:1 match!)
+            var legL = allSmrs.Where(r => r.name.Contains("Chr_LegLeft_Male")).ToArray();
+            var legR = allSmrs.Where(r => r.name.Contains("Chr_LegRight_Male")).ToArray();
+            int[] bootIndices = LabGearVisualMap.BootLegIndices;
             for (int b = 0; b < 3 && legL.Length > 0 && legR.Length > 0; b++)
             {
                 int li = Mathf.Clamp(bootIndices[b], 0, Mathf.Min(legL.Length, legR.Length) - 1);
@@ -310,11 +312,78 @@ namespace RiverMarch.Editor
             }
             if (fallbackHorse != null)
             {
-                RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t1"), 0, Path.Combine(OutDir, "gear_6.png"), 160);
+                // Avoid armorTier=0/mount_t1 cyan rump glitch on PolyArt Tex2: use clean mount_t4 bay coat with tiers 1/3/5!
+                RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t4"), 1, Path.Combine(OutDir, "gear_6.png"), 160);
                 RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t4"), 3, Path.Combine(OutDir, "gear_7.png"), 160);
                 RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t5"), 5, Path.Combine(OutDir, "gear_8.png"), 160);
                 baked += 3;
             }
+        }
+
+        [MenuItem("RiverMarch/UI/Bake Lab 3D Gear Icons")]
+        public static void BakeLab3DGearIcons()
+        {
+            Directory.CreateDirectory(OutDir);
+            int baked = 0;
+
+            Material kingdomMat = AssetDatabase.LoadAssetAtPath<Material>(KingdomMatPath);
+            // 1. Re-bake gear_9..11 tokens (no cross/nut/stick/caliper!) + stirrup_0..2 + bridle_0..2
+            (string outName, string fbxPath, Vector3 rot, float zoom, Color tint)[] labProps =
+            {
+                ("gear_9",    KingdomModels + "/SM_Item_Pouch_01.fbx",          new Vector3(16f, -24f, 0f),   1.10f, new Color(0.95f, 0.72f, 0.56f)), // 平安结/香囊
+                ("gear_10",   KingdomModels + "/SM_Item_Wargames_Piece_01.fbx", new Vector3(16f, -28f, 0f),   1.12f, new Color(1.00f, 0.84f, 0.44f)), // 行商印/令牌印章
+                ("gear_11",   KingdomModels + "/SM_Item_Bracelet_02.fbx",       new Vector3(24f, -32f, -10f), 1.10f, new Color(0.70f, 0.94f, 0.84f)), // 白玉环
+                ("stirrup_0", KingdomModels + "/SM_Item_Bracelet_01.fbx",       new Vector3(20f, -28f, 0f),   1.08f, new Color(0.90f, 0.80f, 0.62f)), // 布镫
+                ("stirrup_1", KingdomModels + "/SM_Item_Horseshoe_01.fbx",      new Vector3(18f, -28f, -18f), 1.10f, new Color(0.86f, 0.62f, 0.36f)), // 木芯镫
+                ("stirrup_2", KingdomModels + "/SM_Item_Horseshoe_01.fbx",      new Vector3(18f, -28f, -18f), 1.10f, new Color(0.82f, 0.88f, 0.98f)), // 精铁镫
+                ("bridle_0",  KingdomModels + "/SM_Item_Bracelet_03.fbx",       new Vector3(22f, -28f, 0f),   1.08f, new Color(0.92f, 0.84f, 0.66f)), // 麻缰
+                ("bridle_1",  KingdomModels + "/SM_Item_Bracelet_04.fbx",       new Vector3(22f, -28f, 0f),   1.08f, new Color(0.72f, 0.46f, 0.28f)), // 皮缰
+                ("bridle_2",  KingdomModels + "/SM_Item_Bracelet_05.fbx",       new Vector3(22f, -28f, 0f),   1.08f, new Color(1.00f, 0.82f, 0.38f)), // 铜饰缰
+            };
+            foreach (var job in labProps)
+            {
+                var pf = AssetDatabase.LoadAssetAtPath<GameObject>(job.fbxPath);
+                if (pf == null) { Debug.LogWarning("[ItemIconBaker] Missing " + job.fbxPath); continue; }
+                if (RenderTransparentIcon(pf, kingdomMat, null, job.tint, job.rot, job.zoom, Path.Combine(OutDir, job.outName + ".png"), 160))
+                    baked++;
+            }
+
+            // 2. Re-bake gear_0..5 from LabGearVisualMap so icons match in-battle hero 1:1
+            GameObject heroPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(HeroPrefabPath);
+            if (heroPrefab != null)
+            {
+                Material heroMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/ThirdParty/Synty/ModularHero/ModularHero_URP.mat");
+                var app = heroPrefab.GetComponent<ModularHeroAppearance>();
+                Texture2D heroPal = app != null && app.palettes != null && app.palettes.Length > 0 ? app.palettes[0] : null;
+                TryBakeHeroArmorParts(heroPrefab, heroMat, heroPal, ref baked);
+            }
+
+            // 3. Re-bake gear_6..8 (saddle/tack) cleanly with armor tiers 1/3/5
+            GameObject fallbackHorse = AssetDatabase.LoadAssetAtPath<GameObject>(HorsePrefabPath);
+            if (fallbackHorse != null)
+            {
+                RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t4"), 1, Path.Combine(OutDir, "gear_6.png"), 160);
+                RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t4"), 3, Path.Combine(OutDir, "gear_7.png"), 160);
+                RenderMountIcon(fallbackHorse, EquipmentCatalog.FindMount("mount_t5"), 5, Path.Combine(OutDir, "gear_8.png"), 160);
+                baked += 3;
+            }
+
+            AssetDatabase.Refresh();
+            foreach (string png in Directory.GetFiles(OutDir, "*.png"))
+            {
+                string ap = png.Replace('\\', '/');
+                var imp = AssetImporter.GetAtPath(ap) as TextureImporter;
+                if (imp == null) continue;
+                bool dirty = false;
+                if (imp.textureType != TextureImporterType.Sprite) { imp.textureType = TextureImporterType.Sprite; dirty = true; }
+                if (imp.spriteImportMode != SpriteImportMode.Single) { imp.spriteImportMode = SpriteImportMode.Single; dirty = true; }
+                if (!imp.alphaIsTransparency) { imp.alphaIsTransparency = true; dirty = true; }
+                if (imp.mipmapEnabled) { imp.mipmapEnabled = false; dirty = true; }
+                if (imp.maxTextureSize != 256) { imp.maxTextureSize = 256; dirty = true; }
+                if (dirty) imp.SaveAndReimport();
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[ItemIconBaker] BakeLab3DGearIcons baked {baked} Lab 3D gear icons into {OutDir}.");
         }
 
         private static bool RenderMountIcon(GameObject horsePrefab, EquipMountDef mt, int armorTier, string outPng, int size)

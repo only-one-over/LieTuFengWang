@@ -1,0 +1,33 @@
+{
+    "name": "RiverMarch.EditModeTests",
+    "rootNamespace": "RiverMarch.Tests.EditMode",
+    "references": [
+        "RiverMarch.Runtime",
+        "Nebukam.ORCA",
+        "NativeFlowField",
+        "UniTask",
+        "ZLinq.Unity",
+        "MemoryPack.Unity",
+        "Unity.Collections",
+        "Unity.Mathematics",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "ZLinq.dll",
+        "MemoryPack.Core.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

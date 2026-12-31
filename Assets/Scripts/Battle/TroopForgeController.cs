@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RiverMarch.Campaign;
+using RiverMarch.Combat;
 using RiverMarch.Mobile;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -70,9 +71,7 @@ namespace RiverMarch.Battle
 
         public static void Enter()
         {
-            Time.timeScale = 1f;
-            Time.fixedDeltaTime = 0.02f;
-            SceneManager.LoadScene(SceneName);
+            CampaignRuntime.NavigateTo(SceneName);
         }
 
         private void Start()
@@ -82,6 +81,7 @@ namespace RiverMarch.Battle
             for (int i = 0; i < _lib.slots.Length; i++) _lib.slots[i].EnsureLookDefaults();
 
             if (forgeCamera == null) forgeCamera = Camera.main;
+            QualityManager.ConfigureForgeCamera(forgeCamera);
             if (previewUnit == null) previewUnit = FindAnyObjectByType<ModularHeroAppearance>();
             EnsureHorseVisual();
 
@@ -129,6 +129,8 @@ namespace RiverMarch.Battle
             }
             if (previewHorseObject != null)
             {
+                // The serialized preview starts hidden. Its Animator needs to be live for gait detection.
+                previewHorseObject.SetActive(true);
                 _previewHorse = previewHorseObject.GetComponent<WarHorseVisual>() ?? previewHorseObject.AddComponent<WarHorseVisual>();
                 _previewHorse.Init(null, crowdMount: false);
                 _previewHorseIsSynty = _previewHorse.IsSyntyHorse;
@@ -160,7 +162,11 @@ namespace RiverMarch.Battle
             if (_horsePreviewTimer > 0f)
             {
                 _horsePreviewTimer -= Time.unscaledDeltaTime;
-                if (_horsePreviewTimer <= 0f) _horseSpeedPreview = 0f;
+                if (_horsePreviewTimer <= 0f)
+                {
+                    _horseSpeedPreview = 0f;
+                    if (previewUnit && Current.branch == Branch.Cavalry) previewUnit.PlayPreview("ride_idle");
+                }
             }
             if (_previewHorse != null && _previewHorse.gameObject.activeInHierarchy)
             {
@@ -864,18 +870,17 @@ namespace RiverMarch.Battle
         {
             if (_statCard == null) return;
             CustomTroopDef d = Current;
-            var mb = d.ComputeModularBreakdown();
-            var s = mb.Total;
-            d.SyncFromEquipment(updateLook: false);
-            string roleStr = EquipmentCatalog.RoleLabel(s.Role);
+            var s = d.SyncFromEquipment();
+            var kit = TroopLoadout.Custom(d, s);
+            string roleStr = kit.Specialty;
             string tierStr = EquipmentCatalog.PersonTierShort(s.PersonTier);
             string capStr = d.freeMode ? "<color=#F5C256>自由模式·全解</color>" : $"上限{EquipmentCatalog.TierLabel(EquipmentCatalog.MaxEquipTierFor(s.PersonTier))}";
             string penColor = s.SpeedPenaltyPct >= 15f ? "#F07058" : (s.SpeedPenaltyPct > 0f ? "#E8C66A" : "#8AD496");
             _statCard.text =
                 $"<color=#F5D694>{d.name}</color>  ·  {roleStr}  ·  {tierStr}（{capStr}）\n" +
-                $"生命 {s.FinalHp:F0} <color=#9E9588>(底{s.PersonHp:F0}+甲{mb.ArmorHp:F0}+盾{mb.ShieldHp:F0}+马{mb.MountHp:F0})</color>  |  攻击 {s.FinalDamage:F0} <color=#9E9588>(底{s.PersonDamage:F0}+武{mb.WeaponDamage:F0})</color>\n" +
-                $"防御 {s.FinalDefense:F0} <color=#9E9588>(底{s.PersonDefense:F0}+甲{mb.ArmorDefense:F0}+盾{mb.ShieldDefense:F0}+马{mb.MountDefense:F0})</color>  |  移速 {s.FinalSpeedMult:F2}x  |  重 {s.TotalWeight:F1}/{s.CarryCapacity:F0} <color={penColor}>(-{s.SpeedPenaltyPct:F0}%)</color>\n" +
-                $"射程 {s.FinalRange:F0}m  |  穿戴 {mb.EquippedArmorCount} 件  |  造价 {s.Cost}  |  军饷 {s.Wage}/日";
+                $"生命 {s.FinalHp:F0} <color=#9E9588>(底{s.PersonHp:F0}+装备{s.EquipHp:F0})</color>  |  攻击 {s.FinalDamage:F0} <color=#9E9588>(底{s.PersonDamage:F0}+武{s.EquipDamage:F0})</color>\n" +
+                $"防御 {s.FinalDefense:F0} <color=#9E9588>(底{s.PersonDefense:F0}+装备{s.EquipDefense:F0})</color>  |  移速 {s.FinalSpeedMult:F2}x  |  重 {s.TotalWeight:F1}/{s.CarryCapacity:F0} <color={penColor}>(-{s.SpeedPenaltyPct:F0}%)</color>\n" +
+                $"{(kit.Ranged ? "射程" : "触及")} {kit.Reach:0.##}m  |  间隔 {kit.Cooldown:F2}s  |  造价 {s.Cost}  |  军饷 {s.Wage}/日";
         }
 
         private void SetFocus(float y, float dist)
@@ -968,7 +973,11 @@ namespace RiverMarch.Battle
                     AddSectionTitle($"主手武器（{wCapLabel}）");
                     AddVisualEquipGrid(availWeapons.Count, WIdx(),
                         i => availWeapons[i].VisualIndex > 0 ? $"wep_{availWeapons[i].VisualIndex}" : null,
-                        i => $"{availWeapons[i].Name} +{availWeapons[i].Damage:F0}",
+                        i =>
+                        {
+                            var w = availWeapons[i];
+                            return $"{w.Name} +{EquipmentCatalog.WeaponContribution(w.Archetype, w.Damage, w.TwoHanded):F0}";
+                        },
                         i => availWeapons[i].Tier,
                         v =>
                         {
@@ -997,7 +1006,7 @@ namespace RiverMarch.Battle
                         AddSectionTitle($"副手盾牌（{availShields.Count}/{maxS}）");
                         AddVisualEquipGrid(availShields.Count, SIdx(),
                             i => availShields[i].VisualIndex > 0 ? $"shd_{availShields[i].VisualIndex}" : null,
-                            i => availShields[i].VisualIndex > 0 ? $"{availShields[i].Name} +{availShields[i].Defense:F0}" : "无盾",
+                            i => availShields[i].VisualIndex > 0 ? $"{availShields[i].Name} +{availShields[i].Defense * EquipmentCatalog.ArmorDefenseShare:F0}" : "无盾",
                             i => availShields[i].Tier,
                             v =>
                             {
@@ -1025,7 +1034,7 @@ namespace RiverMarch.Battle
                             var m = availMounts[i];
                             if (!m.IsMounted) return "步战";
                             string tag = m.HasWings ? "·翼" : m.HasHorn ? "·角" : "";
-                            return $"{m.Name}{tag} +{m.HpBonus:F0}";
+                            return $"{m.Name}{tag} +{m.HpBonus * EquipmentCatalog.HorseHealthShare:F0}";
                         },
                         i => availMounts[i].Tier,
                         v =>
@@ -1053,7 +1062,7 @@ namespace RiverMarch.Battle
                             i =>
                             {
                                 var ha = availBarding[i];
-                                return ha.TierIndex == 0 ? "无马甲" : $"{ha.Name} +{ha.Defense:F0}防";
+                                return ha.TierIndex == 0 ? "无马甲" : $"{ha.Name} +{ha.Defense * EquipmentCatalog.HorseDefenseShare:F0}防";
                             },
                             i => availBarding[i].Tier,
                             v =>
@@ -1221,7 +1230,7 @@ namespace RiverMarch.Battle
                     Sprite ic = string.IsNullOrEmpty(key) ? null : Resources.Load<Sprite>("ItemIcons/" + key);
                     ColorUtility.TryParseHtmlString(EquipmentCatalog.TierHex(st.Tier), out Color tc);
                     string badge = st.IsEmpty ? "" : (st.Tier == ItemTier.Special ? "特" : $"T{(int)st.Tier}");
-                    string label = st.IsEmpty ? nameFn(st.Index) : $"{nameFn(st.Index)} +{st.Defense:F0}防";
+                    string label = st.IsEmpty ? nameFn(st.Index) : $"{nameFn(st.Index)} +{st.Defense * EquipmentCatalog.ArmorDefenseShare:F0}防";
                     string glyph = ic == null ? (st.IsEmpty ? "∅" : fallbackGlyph) : "";
                     int pick = st.Index;
                     var btn = _skin.ItemTile(row, $"mg_{slot}_{st.Index}", ic, glyph, tc, st.Index == activeIdx, false, badge, label, () => onPick?.Invoke(pick));
@@ -1283,28 +1292,14 @@ namespace RiverMarch.Battle
         private void PlayTrialMotion()
         {
             if (previewUnit == null) return;
-            if (Current.branch == Branch.Cavalry)
+            var kit = TroopLoadout.Custom(Current, Current.SyncFromEquipment());
+            if (kit.Mounted)
             {
                 _horseSpeedPreview = 10.5f;
                 _horsePreviewTimer = 2.4f;
-                previewUnit.PlayPreview("mounted_attack");
-                ShowToast("预览：骑兵疾驰挥击");
             }
-            else if (Current.branch == Branch.Archer || previewUnit.GetWeaponClass() == ModularHeroAppearance.WeaponClass.Bow)
-            {
-                previewUnit.PlayPreview("bow_fire");
-                ShowToast("预览：拉弓放箭");
-            }
-            else if (Current.shieldIndex > 0)
-            {
-                previewUnit.PlayPreview("shield_guard");
-                ShowToast("预览：举盾格挡");
-            }
-            else
-            {
-                previewUnit.PlayPreview(previewUnit.GetWeaponClass() == ModularHeroAppearance.WeaponClass.Polearm ? "spear_stab" : "blade_slash");
-                ShowToast("预览：兵器出招");
-            }
+            previewUnit.PlayPreview(kit.Mounted ? "mounted_attack" : "weapon_attack", kit.Windup);
+            ShowToast($"试招 · {kit.Specialty} · 间隔 {kit.Cooldown:F2} 秒");
         }
 
         private void RandomizeTroop()

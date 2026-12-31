@@ -9,17 +9,23 @@ namespace RiverMarch.Combat
         private float _naturalPace = 1f;
         private float _riderSwingTime;
 
+        private int _gaitHash, _upperHash;
+        private float _upperWeight, _upperGoal;
+        private static readonly int ArmSpeed = Animator.StringToHash(HeroMotion.RiderSpeed);
+
         private string MeleeMotion()
         {
-            int variant = (_seed + _bossAttackCount) % 3;
+            int variant = (_seed + _bossAttackCount) & 3;
             if (!IsBoss)
             {
-                if (_motionKit == 1) return "spear_thrust";
-                if (_motionKit == 4) return variant == 0 ? "spear_thrust" : variant == 1 ? "left" : "up";
-                if (_motionKit == 5) return variant == 0 ? "right" : "up";
-                if (IsMounted) return variant == 1 ? "left" : "right";
+                if (_motionKit == 1) return IsMounted || variant != 2 ? "spear_thrust" : "up";
+                if (_motionKit == 4 && IsMounted) return variant % 2 == 0 ? "left" : "right";
+                if (_motionKit == 4) return variant switch { 0 => "spear_thrust", 1 => "left", 2 => "up", _ => "down" };
+                if (_motionKit == 5) return variant switch { 0 => "right", 1 => "up", 2 => "left", _ => "heavy" };
+                if (IsMounted || _loadout.Weapon is 30 or 31) return variant % 2 == 0 ? "left" : "right";
+                if (_movesetKind == WeaponMovesetKind.OneHandShield) return variant switch { 1 => "left", 3 => "up", _ => "right" };
             }
-            return variant == 0 ? "right" : variant == 1 ? "left" : "up";
+            return variant switch { 0 => "right", 1 => "left", 2 => "up", _ => "down" };
         }
 
         private string NearMotion()
@@ -29,8 +35,7 @@ namespace RiverMarch.Combat
             {
                 if (_anim != null && _anim.isHuman)
                 {
-                    float spd = _aiMount != null ? Mathf.Abs(_aiMount.Speed) : 0f;
-                    return RiverMarch.Battle.WarHorseVisual.RiderGait(spd);
+                    return WarHorseVisual.RiderGait(Velocity.magnitude);
                 }
                 return _currentState switch
                 {
@@ -45,6 +50,8 @@ namespace RiverMarch.Combat
                         Role == SoldierRole.Spearman ? "seat_lance" : "seat_sword"
                 };
             }
+            if (_anim && _anim.isHuman)
+                return _currentState == "guard_up" && Role == SoldierRole.Archer ? "bow_aim" : _currentState;
             if (_currentState == "guard_up" && Role == SoldierRole.Archer)
                 return _motionKit is 3 or 7 ? "crossbow_idle" : "bow_idle";
             if (_currentState == "guard_up" && Role == SoldierRole.Spearman) return "pike_idle";
@@ -70,6 +77,8 @@ namespace RiverMarch.Combat
 
         private float MotionRate(string state)
         {
+            if (_troopMoveset && (state == "bow_fire" || _pendingWindup > 0f))
+                return _troopMoveset.ActionRate(state, _pendingWindup, _loadout.Bolt);
             if (IsBoss) return _naturalPace;
             // The Generic bow releases at 78% of its eleven frame intervals. Match AI timers.
             if (state == "bow_draw" && _pendingWindup > 0)
@@ -85,8 +94,18 @@ namespace RiverMarch.Combat
 
         private void RestoreTroopMotion()
         {
-            if (IsUsingBat || !_anim || !_anim.runtimeAnimatorController || !_anim.isActiveAndEnabled) return;
-            _anim.speed = AnimSpeed;
+            if (IsUsingBat || !IsAnimReady) return;
+            _anim.speed = IsMounted && _anim.isHuman ? 1f : AnimSpeed;
+            if (_anim.isHuman)
+            {
+                int state = TroopMotionHash();
+                float length = _troopMoveset ? _troopMoveset.ClipSeconds(NearMotion(), 1f) : 1f;
+                float t = AnimStateTime * _anim.speed / length;
+                _gaitHash = IsMounted ? state : 0;
+                _anim.Play(state, 0, IsMounted || _currentState is "idle" or "walk" or "charge" ? Mathf.Repeat(t, 1f) : Mathf.Clamp01(t));
+                SyncUpperBodyAdvanceLayer(_currentState, 0f);
+                return;
+            }
             // Frame spans of Soldier.fbx at 24 fps. Do not loop an interrupted strike on LOD entry.
             bool seated = IsMounted && IsAlive;
             int span = _currentState switch
@@ -106,73 +125,58 @@ namespace RiverMarch.Combat
             SyncUpperBodyAdvanceLayer(_currentState, 0f);
         }
 
+        private void UpdateMotionBlend(float dt)
+        {
+            if (IsUsingBat || !IsAnimReady) return;
+            if (_upperWeight != _upperGoal)
+            {
+                _upperWeight = Mathf.MoveTowards(_upperWeight, _upperGoal, dt * (_upperGoal > 0f ? 12f : 8f));
+                if (_anim.layerCount >= 2) _anim.SetLayerWeight(1, _upperWeight);
+            }
+            if (!IsMounted || !IsAlive || !_anim.isHuman) return;
+            int gait = Animator.StringToHash(WarHorseVisual.RiderGait(Velocity.magnitude));
+            if (gait == _gaitHash || !_anim.HasState(0, gait)) return;
+            _gaitHash = gait;
+            _anim.CrossFadeInFixedTime(gait, .15f, 0);
+        }
+
         private void SyncUpperBodyAdvanceLayer(string stateName, float fade)
         {
             if (IsUsingBat || !_anim || !_anim.isHuman || _anim.layerCount < 2 || !_anim.runtimeAnimatorController) return;
-            if (!IsAlive || _guardBrokenTimer > 0f || _guardHitAnimTimer > 0f || _knockdownPhase > 0)
+            string pose = null;
+            _upperGoal = 0f;
+            if (IsAlive && _guardBrokenTimer <= 0f && _guardHitAnimTimer <= 0f && _knockdownPhase == 0)
             {
-                _anim.SetLayerWeight(1, 0f);
-                return;
-            }
-
-            // Mounted Humanoid cavalry: Layer 0 drives horse gait, Layer 1 drives sword swings / lance thrusts / bow shots / guard!
-            if (IsMounted)
-            {
-                bool isMountedAction = stateName is "right" or "left" or "up" or "down" or "heavy" or "spear_thrust"
-                    or "bow_aim" or "bow_draw" or "bow_fire" or "guard_up" or "guard_hit";
-                if (!isMountedAction)
+                if (IsMounted && stateName is "right" or "left" or "up" or "down" or "heavy" or "spear_thrust"
+                    or "bow_aim" or "bow_draw" or "bow_fire" or "guard_up" or "guard_hit")
                 {
-                    _anim.SetLayerWeight(1, 0f);
-                    return;
+                    pose = stateName;
+                    _upperGoal = 1f;
                 }
-                int mHash = Animator.StringToHash(stateName);
-                if (!_anim.HasState(1, mHash))
+                else if (!IsMounted && stateName is "walk" or "charge")
                 {
-                    _anim.SetLayerWeight(1, 0f);
-                    return;
+                    if (_movesetKind == WeaponMovesetKind.OneHandShield) { pose = "guard_up"; _upperGoal = .78f; }
+                    if (_movesetKind is WeaponMovesetKind.TwoHandHeavy or WeaponMovesetKind.Polearm or WeaponMovesetKind.Bow)
+                    {
+                        pose = "upper_hold";
+                        _upperGoal = _movesetKind == WeaponMovesetKind.Bow ? .68f : .8f;
+                    }
                 }
-                _anim.SetLayerWeight(1, 1f);
-                if (fade > 0.001f) _anim.CrossFadeInFixedTime(mHash, fade, 1, 0f);
-                else _anim.Play(mHash, 1, 0f);
-                return;
             }
-
-            if (stateName is not ("walk" or "charge"))
+            int hash = pose != null ? Animator.StringToHash(pose) : 0;
+            if (hash != 0 && !_anim.HasState(1, hash)) { hash = 0; _upperGoal = 0f; }
+            if (fade <= .001f || !IsAlive)
             {
-                _anim.SetLayerWeight(1, 0f);
-                return;
+                _upperWeight = _upperGoal;
+                _anim.SetLayerWeight(1, _upperWeight);
             }
-
-            string upperState = _movesetKind switch
+            if (hash != 0)
             {
-                WeaponMovesetKind.OneHandShield => "guard_up",
-                WeaponMovesetKind.TwoHandHeavy => "upper_hold",
-                WeaponMovesetKind.Polearm => "upper_hold",
-                WeaponMovesetKind.Bow => "upper_hold",
-                _ => null
-            };
-            float targetWeight = _movesetKind switch
-            {
-                WeaponMovesetKind.OneHandShield => 0.90f,
-                WeaponMovesetKind.TwoHandHeavy => 0.85f,
-                WeaponMovesetKind.Polearm => 0.85f,
-                WeaponMovesetKind.Bow => 0.72f,
-                _ => 0f
-            };
-            if (string.IsNullOrEmpty(upperState) || targetWeight <= 0f)
-            {
-                _anim.SetLayerWeight(1, 0f);
-                return;
+                if (_troopMoveset) _anim.SetFloat(ArmSpeed, IsMounted ? AnimSpeed : 1f);
+                if (_upperWeight <= .001f || fade <= .001f) _anim.Play(hash, 1, 0f);
+                else if (_upperHash != hash || IsMounted) _anim.CrossFadeInFixedTime(hash, fade, 1, 0f);
             }
-            int hash = Animator.StringToHash(upperState);
-            if (!_anim.HasState(1, hash))
-            {
-                _anim.SetLayerWeight(1, 0f);
-                return;
-            }
-            _anim.SetLayerWeight(1, targetWeight);
-            if (fade > 0.001f) _anim.CrossFadeInFixedTime(hash, fade, 1, 0f);
-            else _anim.Play(hash, 1, 0f);
+            _upperHash = hash;
         }
     }
 }

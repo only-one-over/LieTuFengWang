@@ -77,8 +77,9 @@ Shader "RiverMarch/URP_ShallowWater"
             half4 frag(Varyings IN) : SV_Target
             {
                 float3 posWS = IN.positionWS;
-                float2 uv1 = posWS.xz * _WaveScale + float2(_Time.y * _WaveSpeed, _Time.y * _WaveSpeed * 0.42);
-                float2 uv2 = posWS.xz * (_WaveScale * 1.52) + float2(-_Time.y * _WaveSpeed * 0.64, _Time.y * _WaveSpeed * 0.85);
+                // Elongate ripples along the river. Both layers drift downstream.
+                float2 uv1 = posWS.xz * _WaveScale * float2(.52, 1.26) - _Time.y * _WaveSpeed * float2(.84, .13);
+                float2 uv2 = posWS.xz * _WaveScale * float2(.81, 1.74) - _Time.y * _WaveSpeed * float2(1.42, -.25);
                 half3 n1 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, uv1), _BumpStrength);
                 half3 n2 = UnpackNormalScale(SAMPLE_TEXTURE2D(_NormalMap, sampler_NormalMap, uv2), _BumpStrength);
                 float3 nTS = normalize(float3(n1.xy + n2.xy, 1.0));
@@ -105,16 +106,17 @@ Shader "RiverMarch/URP_ShallowWater"
 
                 float fresnel = pow(max(1.0 - saturate(dot(normalWS, viewDir)), 0.0001), 4.0);
                 half3 skyRefl = min(GlossyEnvironmentReflection(reflect(-viewDir, normalWS), 0.14, 1.0), half3(2.8, 2.8, 2.8));
-                skyRefl = lerp(skyRefl * 0.55h, skyRefl * 0.88h, shadow);
+                half3 sky = lerp(half3(.20h,.32h,.43h), half3(.48h,.66h,.76h), shadow);
+                skyRefl = lerp(sky, skyRefl, .58h);
 
                 // Translucent jade-olive mountain creek + animated dual-layer shallow caustics
-                half3 waterBase = lerp(_ShallowColor.rgb, _DeepColor.rgb, saturate(effDepth * 1.45));
-                waterBase *= lerp(0.58h, 1.05h, shadow);
-                float caust = pow(max(saturate(1.0 - abs(n1.x + n2.y) * 2.2), 0.0001), 4.0);
+                half3 waterBase = lerp(_ShallowColor.rgb, _DeepColor.rgb, smoothstep(.03, .95, effDepth));
+                waterBase *= lerp(.76h, 1.05h, shadow);
+                float caust = smoothstep(.06, .29, abs(n1.x - n2.y));
                 half shallowVis = (half)(smoothstep(0.04, 0.25, effDepth) * (1.0 - smoothstep(0.35, 0.90, effDepth)));
-                waterBase += mainLight.color * (caust * shallowVis * shadow * 0.34h);
+                waterBase += mainLight.color * (caust * shallowVis * shadow * .12h);
 
-                half3 col = lerp(waterBase, skyRefl, saturate(fresnel * 0.72 + 0.10));
+                half3 col = lerp(waterBase, skyRefl, saturate(fresnel * .64 + .16 + nTS.y * .24));
 
                 // Crisp sunlit glints across ripples (suppressed cleanly under bridge shadow!)
                 float3 halfVec = normalize(mainLight.direction + viewDir);
@@ -145,7 +147,7 @@ Shader "RiverMarch/URP_ShallowWater"
                 foam = saturate(foam + edgeFade * RMSurf(effDepth,_Time.y,wsNoise*.5+.5) * .5);
                 col = lerp(col, _FoamColor.rgb * lerp(0.68h, 0.96h, shadow), foam * 0.30);
 
-                half alpha = lerp(0.0, _DeepColor.a, smoothstep(0.0, 0.62, IN.depthMask));
+                half alpha = edgeFade * lerp(_ShallowColor.a, _DeepColor.a, smoothstep(.04, .72, IN.depthMask));
                 alpha = saturate(alpha + fresnel * 0.22 * edgeFade + foam * 0.14);
 
                 col = ApplyRiverMarchFog(min(col, half3(10.0, 10.0, 10.0)), posWS);

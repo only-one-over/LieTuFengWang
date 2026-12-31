@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using MemoryPack;
+using RiverMarch.City;
 using UnityEngine;
 
 namespace RiverMarch.Campaign
@@ -70,7 +72,60 @@ namespace RiverMarch.Campaign
         Silk = 0,
         Tea = 1,
         Salt = 2,
-        Iron = 3
+        Iron = 3,
+        Grain = 4,
+        Timber = 5,
+        Fur = 6,
+        Spice = 7
+    }
+
+    public enum FoodKind
+    {
+        Grain = 0,       // 金麦粮谷（饱腹1，平民基础口粮）
+        Bread = 1,       // 麦饼干粮（饱腹1，城镇常备）
+        DriedMeat = 2,   // 风干腊肉（饱腹2，北境/牧区廉价）
+        Cheese = 3,      // 醇香奶酪（饱腹2，圣冠草原廉价）
+        SmokedFish = 4,  // 烟熏河鱼（饱腹1，港口/河畔廉价）
+        DriedFruit = 5,  // 甘甜果干（饱腹1，绯岚/西境廉价）
+        Honey = 6        // 百花蜂蜜（饱腹2，林地特产，士气极佳）
+    }
+
+    public enum GoodCategory
+    {
+        Trade = 0,
+        Food = 1,
+        Craft = 2
+    }
+
+    public enum TraderKind
+    {
+        NpcCaravan = 0,
+        VillagerConvoy = 1,
+        PlayerClanCaravan = 2
+    }
+
+    public enum WorkshopKind
+    {
+        SilkWeaver = 0,
+        IronSmithy = 1,
+        TeaSaltHouse = 2,
+        BreweryMill = 3
+    }
+
+    public enum BanditArchetype
+    {
+        Looters = 0,         // 荒原劫匪（低阶混编，前期刷出）
+        ForestBandits = 1,   // 密林游贼（高移速弓手为主）
+        MountainBandits = 2, // 山岭悍匪（重甲斧盾，高防耐打）
+        SteppeRaiders = 3,   // 霜原马贼（高速骑射，专猎商队）
+        Deserters = 4        // 战场逃兵（大战败军转化，正规军精锐）
+    }
+
+    public enum BanditAiMode
+    {
+        Patrol = 0,
+        HuntCaravan = 1,
+        Flee = 2
     }
 
     public enum BuildingKind
@@ -153,10 +208,34 @@ namespace RiverMarch.Campaign
 
     public enum FormationShape
     {
-        Line = 0,
-        Wedge = 1,
-        Box = 2,
-        Loose = 3
+        Line = 0,       // 横阵：正面均衡
+        Wedge = 1,      // 锥形阵：锐锋突击
+        Box = 2,        // 方阵：四面拒骑
+        Loose = 3,      // 散阵：疏朗抗矢
+        Circle = 4,     // 圆阵：环形固守
+        Echelon = 5,    // 雁行阵：展翼齐射
+        CraneWing = 6,  // 鹤翼阵：两翼包抄
+        FishScale = 7   // 鱼鳞阵：层叠压阵
+    }
+
+    public readonly struct FormationBonus
+    {
+        public readonly float AttackMult;
+        public readonly float DefenseTakenMult;     // < 1 reduces incoming melee damage
+        public readonly float ProjectileTakenMult;  // < 1 reduces incoming arrow/bolt damage
+        public readonly float MoveSpeedMult;
+        public readonly float RangedCooldownMult;   // < 1 fires faster
+        public readonly string ShortTag;
+
+        public FormationBonus(float atk, float defTaken, float projTaken, float spd, float rangedCd, string tag)
+        {
+            AttackMult = atk;
+            DefenseTakenMult = defTaken;
+            ProjectileTakenMult = projTaken;
+            MoveSpeedMult = spd;
+            RangedCooldownMult = rangedCd;
+            ShortTag = tag;
+        }
     }
 
     public enum CommandGroup
@@ -165,6 +244,20 @@ namespace RiverMarch.Campaign
         Infantry = 1,
         Cavalry = 2,
         Archer = 3
+    }
+
+    /// <summary>
+    /// Five-Division battlefield organization (ported & mobile-adapted from Late-Eastern-Han五部编队):
+    /// Vanguard (前锋), Center (中军), LeftWing (左翼), RightWing (右翼), Rearguard (后卫).
+    /// </summary>
+    public enum SquadDivision
+    {
+        All = 0,
+        Vanguard = 1,
+        Center = 2,
+        LeftWing = 3,
+        RightWing = 4,
+        Rearguard = 5
     }
 
     public enum BattleModeKind
@@ -180,7 +273,8 @@ namespace RiverMarch.Campaign
     public static class CampaignConstants
     {
         public const int TroopKindCount = 34;
-        public const int GoodCount = 4;
+        public const int GoodCount = 8;
+        public const int FoodKindCount = 7;
         public const int BuildingCount = 6;
         public const int PlotCount = 24;
         public const int GearCount = 12;
@@ -195,7 +289,8 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class Roster
+    [MemoryPackable]
+    public sealed partial class Roster
     {
         public int[] counts = new int[CampaignConstants.TroopKindCount];
 
@@ -226,6 +321,7 @@ namespace RiverMarch.Campaign
             }
         }
 
+        [MemoryPackIgnore]
         public int Total
         {
             get
@@ -237,6 +333,7 @@ namespace RiverMarch.Campaign
             }
         }
 
+        [MemoryPackIgnore]
         public int Horses
         {
             get
@@ -275,7 +372,8 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class CargoInventory
+    [MemoryPackable]
+    public sealed partial class CargoInventory
     {
         public int[] counts = new int[CampaignConstants.GoodCount];
 
@@ -305,10 +403,68 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class ItemBag
+    [MemoryPackable]
+    public sealed partial class FoodInventory
+    {
+        public int[] counts = new int[CampaignConstants.FoodKindCount];
+
+        public int this[FoodKind kind]
+        {
+            get
+            {
+                Ensure();
+                return counts[(int)kind];
+            }
+            set
+            {
+                Ensure();
+                counts[(int)kind] = value < 0 ? 0 : value;
+            }
+        }
+
+        public void Ensure()
+        {
+            if (counts == null || counts.Length != CampaignConstants.FoodKindCount)
+            {
+                var next = new int[CampaignConstants.FoodKindCount];
+                if (counts != null) Array.Copy(counts, next, Math.Min(counts.Length, next.Length));
+                counts = next;
+            }
+        }
+
+        [MemoryPackIgnore]
+        public int DistinctTypes
+        {
+            get
+            {
+                Ensure();
+                int d = 0;
+                for (int i = 0; i < counts.Length; i++) if (counts[i] > 0) d++;
+                return d;
+            }
+        }
+
+        [MemoryPackIgnore]
+        public int TotalRations
+        {
+            get
+            {
+                Ensure();
+                int sum = 0;
+                for (int i = 0; i < counts.Length; i++)
+                    sum += counts[i] * ProvisionSystem.GetDef((FoodKind)i).Nutrition;
+                return sum;
+            }
+        }
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class ItemBag
     {
         public int[] gear = new int[CampaignConstants.GearCount];
         public int[] spoils = new int[CampaignConstants.SpoilCount];
+        public List<string> ownedEquipment = new();
 
         public int GetGear(GearId id) { Ensure(); return gear[(int)id]; }
         public void SetGear(GearId id, int v) { Ensure(); gear[(int)id] = v < 0 ? 0 : v; }
@@ -316,6 +472,28 @@ namespace RiverMarch.Campaign
         public int GetSpoil(SpoilId id) { Ensure(); return spoils[(int)id]; }
         public void SetSpoil(SpoilId id, int v) { Ensure(); spoils[(int)id] = v < 0 ? 0 : v; }
         public void AddSpoil(SpoilId id, int d) { Ensure(); spoils[(int)id] = Math.Max(0, spoils[(int)id] + d); }
+
+        public int CountEquipment(string equipId)
+        {
+            Ensure();
+            if (string.IsNullOrEmpty(equipId)) return 0;
+            int n = 0;
+            for (int i = 0; i < ownedEquipment.Count; i++)
+                if (ownedEquipment[i] == equipId) n++;
+            return n;
+        }
+
+        public void AddEquipment(string equipId)
+        {
+            Ensure();
+            if (!string.IsNullOrEmpty(equipId)) ownedEquipment.Add(equipId);
+        }
+
+        public bool RemoveEquipment(string equipId)
+        {
+            Ensure();
+            return !string.IsNullOrEmpty(equipId) && ownedEquipment.Remove(equipId);
+        }
 
         public void Ensure()
         {
@@ -331,6 +509,7 @@ namespace RiverMarch.Campaign
                 if (spoils != null) Array.Copy(spoils, next, Math.Min(spoils.Length, next.Length));
                 spoils = next;
             }
+            ownedEquipment ??= new List<string>();
         }
 
         public static ItemBag CreateDefault()
@@ -340,17 +519,25 @@ namespace RiverMarch.Campaign
             {
                 bag.gear[i] = CampaignCatalog.Gear[i].Price == 0 ? 1 : 0;
             }
+            bag.ownedEquipment.Add("sword_t1");
+            bag.ownedEquipment.Add("shield_t1");
+            bag.ownedEquipment.Add("armor_t1");
             return bag;
         }
     }
 
     [Serializable]
-    public sealed class Outfit
+    [MemoryPackable]
+    public sealed partial class Outfit
     {
         public GearId armor = GearId.Tunic;
         public GearId boots = GearId.Shoes;
         public GearId saddle = GearId.Plain;
         public GearId token = GearId.Knot;
+        // Campaign 3D Armory Equipment IDs (empty = fallback to legacy GearId / CharacterForge)
+        public string weaponId = "";
+        public string shieldId = "";
+        public string armorId = "";
 
         public GearId Get(EquipSlot slot) => slot switch
         {
@@ -373,7 +560,8 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class BuildProject
+    [MemoryPackable]
+    public sealed partial class BuildProject
     {
         public bool active;
         public BuildingKind kind;
@@ -382,7 +570,8 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class CityData
+    [MemoryPackable]
+    public sealed partial class CityData
     {
         public Roster wounded = new();
         public Roster recovered = new();
@@ -390,12 +579,18 @@ namespace RiverMarch.Campaign
         public string id = "";
         public string name = "";
         public FactionId faction;
+        public bool playerOwned;
+        public string governorCompanionId = "";
         public float x;
         public float y;
         public int garrison;
         public SettlementKind kind = SettlementKind.City;
         public bool storesInitialized;
         public CargoInventory stores = new();
+        public FoodInventory foodStores = new();
+        public bool foodStoresInitialized;
+        public int armoryStockDay = -99;
+        public List<string> armoryStock = new();
         public int[] buildingLevels = new int[CampaignConstants.BuildingCount];
         public int[] buildingPlots = CreateEmptyPlots();
         public int[] localBlocks = new int[CampaignConstants.PlotCount];
@@ -404,7 +599,15 @@ namespace RiverMarch.Campaign
         public int festival;
         public int harvest;
         public int revenue;
+        public float prosperity = 50f;
+        public int ledgerPaidDay = -99;
+        public int raidedDay = -99;
         public BuildProject project = new();
+
+        // Milestone 1: Modular Chunk-based City Layout (backward-compatible; roads are never persisted)
+        public bool cityLayoutMigrated;
+        public CitySummaryData citySummary = new();
+        public List<CityChunkData> cityChunks = new();
 
         public static int[] CreateEmptyPlots()
         {
@@ -417,6 +620,9 @@ namespace RiverMarch.Campaign
         {
             if (stores == null) stores = new CargoInventory();
             stores.Ensure();
+            if (foodStores == null) foodStores = new FoodInventory();
+            foodStores.Ensure();
+            armoryStock ??= new List<string>();
             if (buildingLevels == null || buildingLevels.Length != CampaignConstants.BuildingCount)
                 buildingLevels = new int[CampaignConstants.BuildingCount];
             if (buildingPlots == null || buildingPlots.Length != CampaignConstants.BuildingCount)
@@ -424,11 +630,69 @@ namespace RiverMarch.Campaign
             if (localBlocks == null || localBlocks.Length != CampaignConstants.PlotCount)
                 localBlocks = new int[CampaignConstants.PlotCount];
             if (project == null) project = new BuildProject();
+            if (citySummary == null) citySummary = new CitySummaryData();
+            if (cityChunks == null) cityChunks = new List<CityChunkData>();
+            if (prosperity <= 0.1f)
+            {
+                prosperity = kind switch
+                {
+                    SettlementKind.City => 56f,
+                    SettlementKind.Castle => 48f,
+                    SettlementKind.Village => 42f,
+                    _ => 40f
+                };
+            }
+            prosperity = Mathf.Clamp(prosperity, 15f, 95f);
+            citySummary.cityId = id;
+            citySummary.Ensure();
+            if (!cityLayoutMigrated)
+            {
+                MigrateLegacyCityLayout();
+            }
+        }
+
+        /// <summary>
+        /// Migrates legacy 6x4 buildingLevels/buildingPlots into the new 2m-grid chunk layout
+        /// without losing any existing city tier, garrison, or constructed buildings.
+        /// </summary>
+        public void MigrateLegacyCityLayout()
+        {
+            cityLayoutMigrated = true;
+            citySummary ??= new CitySummaryData();
+            cityChunks ??= new List<CityChunkData>();
+            citySummary.cityId = id;
+            citySummary.cityTier = kind == SettlementKind.City ? 2 : 1;
+            citySummary.garrisonPool = Math.Max(10, garrison);
+            citySummary.Ensure();
+
+            var defs = CityBuildingCatalog.CreateDefaultDefinitions();
+            var map = new Dictionary<string, CityBuildingDef>(defs.Count, StringComparer.Ordinal);
+            for (int i = 0; i < defs.Count; i++) map[defs[i].id] = defs[i];
+            CityBuildingDef Resolve(string defId) => defId != null && map.TryGetValue(defId, out var d) ? d : null;
+
+            var layout = new CityLayoutState(citySummary, cityChunks);
+            layout.EnsureDefaultStarterLayout(Resolve);
+
+            // Auto-assign one of the 3 built-in city templates (Fortress / Granary / Commerce) and build its starter core;
+            // remaining template entries are constructed progressively by AI daily ticks or player Governor!
+            if (string.IsNullOrEmpty(citySummary.templateId))
+                citySummary.templateId = CityTemplateLibrary.PickDefaultTemplateForCity(this);
+            var tpl = CityTemplateLibrary.ResolveTemplate(citySummary.templateId);
+            if (tpl != null)
+            {
+                int starterSteps = kind == SettlementKind.City ? 10 : (kind == SettlementKind.Castle ? 8 : 6);
+                CityTemplateLibrary.ApplyTemplateToLayout(layout, tpl, Resolve, instantComplete: true, out _, out _, out _, maxEntriesToPlace: starterSteps);
+            }
+            else
+            {
+                CityEconomySystem.Recalculate(layout, Resolve);
+            }
         }
     }
 
     [Serializable]
-    public sealed class PartyState
+    [MemoryPackable]
+    public sealed partial class PartyState
     {
         public int stableStock;
         public int mountId = 1;
@@ -441,11 +705,15 @@ namespace RiverMarch.Campaign
         public int gold = 500;
         public int food = 60;
         public int morale = 85;
+        public int packHorses;
+        public FoodInventory provisions = new();
+        public bool provisionsInitialized;
         public Roster troops = Roster.Create(8, 4, 4);
     }
 
     [Serializable]
-    public sealed class EnemyParty
+    [MemoryPackable]
+    public sealed partial class EnemyParty
     {
         public string id = "";
         public string name = "";
@@ -454,16 +722,318 @@ namespace RiverMarch.Campaign
         public Roster troops = new();
         public string lordId = "";
         public string cityId = "";
-        public bool IsLord => !string.IsNullOrEmpty(lordId);
-        public bool IsCity => !string.IsNullOrEmpty(cityId);
+        public BanditArchetype banditKind = BanditArchetype.Looters;
+        public BanditAiMode aiMode = BanditAiMode.Patrol;
+        public string lairId = "";
+        public string huntingTraderId = "";
+        public float targetX;
+        public float targetY;
+        public float speed = 13.5f;
+        public int lootPurse;
+        public CargoInventory lootCargo = new();
+        public string raidVillageCityId = "";
+        public string assaultLairId = "";
+        [MemoryPackIgnore] public bool IsLord => !string.IsNullOrEmpty(lordId);
+        [MemoryPackIgnore] public bool IsCity => !string.IsNullOrEmpty(cityId);
+        [MemoryPackIgnore] public bool IsVillageRaid => !string.IsNullOrEmpty(raidVillageCityId);
+        [MemoryPackIgnore] public bool IsLairAssault => !string.IsNullOrEmpty(assaultLairId);
+        [MemoryPackIgnore] public bool HasStolenLoot
+        {
+            get
+            {
+                if (lootPurse >= 60) return true;
+                if (lootCargo == null) return false;
+                lootCargo.Ensure();
+                for (int i = 0; i < CampaignConstants.GoodCount; i++)
+                    if (lootCargo.counts[i] > 0) return true;
+                return false;
+            }
+        }
+
+        public void Ensure()
+        {
+            id ??= "";
+            name ??= "";
+            lordId ??= "";
+            cityId ??= "";
+            lairId ??= "";
+            huntingTraderId ??= "";
+            raidVillageCityId ??= "";
+            assaultLairId ??= "";
+            troops ??= new Roster();
+            troops.Ensure();
+            lootCargo ??= new CargoInventory();
+            lootCargo.Ensure();
+            if (speed <= 1f) speed = 13.5f;
+            if (lootPurse < 0) lootPurse = 0;
+        }
     }
 
     [Serializable]
-    public sealed class LordData
+    [MemoryPackable]
+    public sealed partial class BanditLairData
+    {
+        public string id = "";
+        public string name = "";
+        public BanditArchetype kind = BanditArchetype.Looters;
+        public float x;
+        public float y;
+        public float strength = 16f;
+        public int purse = 240;
+        public int createdDay = 1;
+        public bool discovered = true;
+
+        public void Ensure()
+        {
+            id ??= "";
+            name ??= "";
+            strength = Mathf.Clamp(strength, 8f, 40f);
+            purse = Mathf.Clamp(purse, 80, 1400);
+        }
+    }
+
+    public enum LordPersonality
+    {
+        Martial = 0,
+        Cunning = 1,
+        Debauched = 2,
+        GoodNatured = 3,
+        Quarrelsome = 4
+    }
+
+    public enum LordRank
+    {
+        Lord = 0,
+        Vizier = 1,
+        King = 2
+    }
+
+    public enum LordSpecialty
+    {
+        Balanced = 0,
+        Infantry = 1,
+        Cavalry = 2,
+        Ranged = 3,
+        Siege = 4
+    }
+
+    public enum LordAiState
+    {
+        Patrol = 0,
+        Campaign = 1,
+        Retreat = 2,
+        Recruit = 3,
+        Siege = 4,
+        Recovery = 5
+    }
+
+    public enum CompanionSkill
+    {
+        Surgery = 0,
+        Spotting = 1,
+        Pathfinding = 2,
+        Trade = 3,
+        Looting = 4,
+        Trainer = 5,
+        PrisonerMgmt = 6
+    }
+
+    public enum QuestKind
+    {
+        MarketCorner = 0,
+        EliteReview = 1,
+        SupplyConvoy = 2,
+        BanditHunt = 3,
+        DeliverMissive = 4
+    }
+
+    public enum PlayerCulture
+    {
+        Crownhold = 0,   // 圣冠骑士文化
+        Obsidian = 1,    // 曜石军团文化
+        Crimsonvale = 2, // 绯岚幕府文化
+        Frostfang = 3    // 霜牙氏族文化
+    }
+
+    public sealed class HeroCreationBuild
+    {
+        public PlayerCulture Culture = PlayerCulture.Crownhold;
+        public int[] ExtraAttributes = new int[4]; // Allocated during Step 3
+        public int[] ExtraFocus = new int[6];      // Allocated during Step 3
+        public int UnspentAttributePoints;
+        public int UnspentFocusPoints;
+    }
+
+    public enum HeroAttributeKind
+    {
+        Might = 0,      // 武力：生命与近战伤害
+        Agility = 1,    // 身法：步战/骑乘移速、弓弩与冲锋
+        Command = 2,    // 统御：带兵上限与士气声望
+        Intellect = 3   // 智略：医术/商贸/行军效率与全技能学习速度
+    }
+
+    public enum HeroSkillKind
+    {
+        Melee = 0,       // 近战兵器
+        Riding = 1,      // 骑术机动
+        Leadership = 2,  // 统御治军
+        Pathfinding = 3, // 向导行军
+        Trade = 4,       // 商贾货殖
+        Medicine = 5     // 战地医术
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class HeroSkillEntry
+    {
+        public int level = 1;
+        public int xp;
+        public int focus; // 0..5 Bannerlord focus points
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class HeroProgression
+    {
+        public bool initialized;
+        public int level = 1;
+        public int xp;
+        public int attributePoints = 3;
+        public int focusPoints = 2;
+        public int[] attributes = { 5, 5, 5, 5 }; // Might, Agility, Command, Intellect
+        public HeroSkillEntry[] skills = CreateDefaultSkills();
+        public List<string> perks = new();
+
+        public static HeroSkillEntry[] CreateDefaultSkills()
+        {
+            var arr = new HeroSkillEntry[6];
+            for (int i = 0; i < arr.Length; i++) arr[i] = new HeroSkillEntry { level = 1, xp = 0, focus = 0 };
+            return arr;
+        }
+
+        public void Ensure()
+        {
+            if (level < 1) level = 1;
+            if (xp < 0) xp = 0;
+            if (attributePoints < 0) attributePoints = 0;
+            if (focusPoints < 0) focusPoints = 0;
+            if (attributes == null || attributes.Length != 4)
+            {
+                var old = attributes;
+                attributes = new[] { 5, 5, 5, 5 };
+                if (old != null)
+                    for (int i = 0; i < Math.Min(old.Length, 4); i++)
+                        attributes[i] = Mathf.Clamp(old[i], 1, 20);
+            }
+            if (skills == null || skills.Length != 6)
+            {
+                var old = skills;
+                skills = CreateDefaultSkills();
+                if (old != null)
+                    for (int i = 0; i < Math.Min(old.Length, 6); i++)
+                        if (old[i] != null) skills[i] = old[i];
+            }
+            for (int i = 0; i < skills.Length; i++)
+            {
+                skills[i] ??= new HeroSkillEntry();
+                skills[i].level = Mathf.Clamp(skills[i].level, 1, 60);
+                skills[i].xp = Math.Max(0, skills[i].xp);
+                skills[i].focus = Mathf.Clamp(skills[i].focus, 0, 5);
+            }
+            perks ??= new List<string>();
+        }
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class LordRelationEntry
+    {
+        public string lordId = "";
+        public int value;
+        public int lastTalkDay = -99;
+        public int lastGiftDay = -99;
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class ActiveQuest
+    {
+        public string id = "";
+        public QuestKind kind;
+        public string giverLordId = "";
+        public string giverName = "";
+        public string title = "";
+        public string targetCityId = "";
+        public string targetCityName = "";
+        public GoodKind targetGood;
+        public string targetEnemyId = "";
+        public int targetCount = 1;
+        public int progress;
+        public int dueDay;
+        public int rewardGold = 500;
+        public int rewardRenown = 5;
+        public int rewardRelation = 12;
+        public bool readyToTurnIn;
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class CaptiveLordRecord
+    {
+        public string lordId = "";
+        public string lordName = "";
+        public FactionId faction;
+        public LordRank rank;
+        public int capturedDay;
+    }
+
+    public enum ClanPartyStance
+    {
+        Patrol = 0,
+        EscortPlayer = 1
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class PlayerClanData
+    {
+        public string clanName = "玄羽氏";
+        public string motto = "以剑立家，以信聚义";
+        public string spouseLordId = "";
+        public string spouseName = "";
+        public List<string> swornLordIds = new();
+        public List<string> recruitedClans = new();
+        public int dailyClanIncome;
+
+        public void Ensure()
+        {
+            if (string.IsNullOrWhiteSpace(clanName)) clanName = "玄羽氏";
+            if (string.IsNullOrWhiteSpace(motto)) motto = "以剑立家，以信聚义";
+            spouseLordId ??= "";
+            spouseName ??= "";
+            swornLordIds ??= new List<string>();
+            recruitedClans ??= new List<string>();
+        }
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class LordData
     {
         public string id = "";
         public string name = "";
         public FactionId faction;
+        public LordPersonality personality;
+        public LordRank rank;
+        public LordSpecialty specialty;
+        public LordAiState aiState;
+        public string homeCityId = "";
+        public int appearanceSeed;
+        public bool isFemale;
+        public bool capturedByPlayer;
+        public bool isPlayerClanParty;
+        public string leaderCompanionId = "";
+        public ClanPartyStance clanStance;
         public float x;
         public float y;
         public Roster troops = new();
@@ -482,7 +1052,8 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class ShipmentContract
+    [MemoryPackable]
+    public sealed partial class ShipmentContract
     {
         public bool active;
         public string source = "";
@@ -495,7 +1066,67 @@ namespace RiverMarch.Campaign
     }
 
     [Serializable]
-    public sealed class CampaignState
+    [MemoryPackable]
+    public sealed partial class TraderPartyData
+    {
+        public string id = "";
+        public string name = "";
+        public TraderKind kind = TraderKind.NpcCaravan;
+        public FactionId faction = FactionId.Wei;
+        public string leaderCompanionId = "";
+        public string homeCityId = "";
+        public string fromCityId = "";
+        public string destCityId = "";
+        public float x;
+        public float y;
+        public float speed = 15f;
+        public Roster troops = new();
+        public CargoInventory cargo = new();
+        public int purse = 160;
+        public int totalProfit;
+        public int lastDailyProfit;
+        public int recoveryDays;
+
+        public void Ensure()
+        {
+            id ??= "";
+            name ??= "";
+            leaderCompanionId ??= "";
+            homeCityId ??= "";
+            fromCityId ??= "";
+            destCityId ??= "";
+            troops ??= new Roster();
+            troops.Ensure();
+            cargo ??= new CargoInventory();
+            cargo.Ensure();
+            if (speed <= 1f) speed = kind == TraderKind.VillagerConvoy ? 12.5f : 15.5f;
+            if (purse < 0) purse = 0;
+        }
+
+        public EnemyParty ToEnemyParty() => new()
+        {
+            id = "trader_" + id,
+            name = name,
+            x = x,
+            y = y,
+            troops = troops.Clone()
+        };
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class CityWorkshopData
+    {
+        public string cityId = "";
+        public WorkshopKind kind = WorkshopKind.BreweryMill;
+        public int purchasedDay = 1;
+        public int totalProfit;
+        public int lastDailyProfit;
+    }
+
+    [Serializable]
+    [MemoryPackable]
+    public sealed partial class CampaignState
     {
         public int version = 1;
         public int day = 1;
@@ -507,20 +1138,69 @@ namespace RiverMarch.Campaign
         public int training = 6;
         public int profit;
         public int victories;
+        public int clearedLairs;
         public float elapsed;
         public string report = "";
         public string contractEnemyId = "";
         public bool paused;
         public PartyState player = new();
+        public HeroProgression hero = new();
+        public PlayerClanData clan = new();
         public CargoInventory cargo = new();
         public CargoInventory basis = new();
+        public float[] cargoOriginX = new float[CampaignConstants.GoodCount];
+        public float[] cargoOriginY = new float[CampaignConstants.GoodCount];
         public ItemBag bag = ItemBag.CreateDefault();
         public Outfit worn = new();
         public ShipmentContract shipment = new();
         public List<CityData> cities = new();
         public List<EnemyParty> enemies = new();
         public List<LordData> officers = new();
+        public List<TraderPartyData> traders = new();
+        public List<CityWorkshopData> workshops = new();
+        public List<BanditLairData> lairs = new();
+        public List<LordRelationEntry> lordRelations = new();
+        public List<string> hiredCompanions = new();
+        public List<ActiveQuest> activeQuests = new();
+        public List<CaptiveLordRecord> captives = new();
         public List<string> news = new();
+        public PlayerCulture playerCulture = PlayerCulture.Crownhold;
+        public List<string> storyFlags = new();
+
+        public void EnsureCargoOrigins()
+        {
+            if (cargoOriginX == null || cargoOriginX.Length != CampaignConstants.GoodCount)
+            {
+                var nx = new float[CampaignConstants.GoodCount];
+                if (cargoOriginX != null) Array.Copy(cargoOriginX, nx, Math.Min(cargoOriginX.Length, nx.Length));
+                cargoOriginX = nx;
+            }
+            if (cargoOriginY == null || cargoOriginY.Length != CampaignConstants.GoodCount)
+            {
+                var ny = new float[CampaignConstants.GoodCount];
+                if (cargoOriginY != null) Array.Copy(cargoOriginY, ny, Math.Min(cargoOriginY.Length, ny.Length));
+                cargoOriginY = ny;
+            }
+            traders ??= new List<TraderPartyData>();
+            workshops ??= new List<CityWorkshopData>();
+            lairs ??= new List<BanditLairData>();
+        }
+
+        public bool HasFlag(string flag) =>
+            !string.IsNullOrEmpty(flag) && storyFlags != null && storyFlags.Contains(flag);
+
+        public void SetFlag(string flag)
+        {
+            if (string.IsNullOrEmpty(flag)) return;
+            storyFlags ??= new List<string>();
+            if (!storyFlags.Contains(flag)) storyFlags.Add(flag);
+        }
+
+        public void ClearFlag(string flag)
+        {
+            if (string.IsNullOrEmpty(flag) || storyFlags == null) return;
+            storyFlags.Remove(flag);
+        }
     }
 
     public sealed class BattleLaunchRequest
@@ -538,6 +1218,7 @@ namespace RiverMarch.Campaign
         public Outfit PlayerOutfit = new();
         public int PlayerMorale = 85;
         public string PlayerArmyName = "北地游骑";
+        public bool CitySiegeSim;
         public bool IsSiege => Mode == BattleModeKind.CampaignSiege || Mode == BattleModeKind.HulaoSiege || Field == BattleFieldKind.Siege;
     }
 
@@ -549,6 +1230,7 @@ namespace RiverMarch.Campaign
         public int Cost;
         public int Wage;
         public float Hp;
+        public float BattleHp => Mathf.Max(48f, Hp * 2.15f);
         public float Speed;
         public float Reach;
         public float Damage;
@@ -557,6 +1239,7 @@ namespace RiverMarch.Campaign
         public FactionId Origin;
         public bool Heavy;
         public ArmorTier Armor;
+        public bool Deprecated; // Kept solely for old-save enum index compatibility; hidden from rosters/UI/promotions
     }
 
     public struct PromotionPath
@@ -570,7 +1253,9 @@ namespace RiverMarch.Campaign
     public struct WareDef
     {
         public GoodKind Kind;
+        public GoodCategory Category;
         public string Name;
+        public string IconKey;
         public int Weight;
         public int BasePrice;
         public string[] Sources;
@@ -639,8 +1324,11 @@ namespace RiverMarch.Campaign
     public struct MarketQuote
     {
         public int Stock;
+        public int StockBase;
         public int BuyPrice;
         public int SellPrice;
+        public int DeltaPct; // Relative % vs regional base price (negative = cheap/green, positive = scarce/red)
+        public float FarPremiumPct;
     }
 
     public struct TradeQuote
@@ -677,41 +1365,41 @@ namespace RiverMarch.Campaign
         {
             // T1 — Base levies & militia
             new() { Kind = TroopKind.Infantry,     Branch = Branch.Infantry, Name = "民兵步卒",   Cost = 22, Wage = 1, Hp = 42, Speed = 115, Reach = 2.00f, Damage = 8,  Interval = 0.80f, Tier = 1, Origin = FactionId.Wei,    Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Cavalry,      Branch = Branch.Cavalry,  Name = "荒原轻骑",   Cost = 48, Wage = 2, Hp = 38, Speed = 224, Reach = 2.55f, Damage = 12, Interval = 0.95f, Tier = 1, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Archer,       Branch = Branch.Archer,   Name = "猎户弓手",   Cost = 34, Wage = 1, Hp = 26, Speed = 108, Reach = 22.0f, Damage = 7,  Interval = 1.50f, Tier = 1, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Cloth },
+            new() { Kind = TroopKind.Cavalry,      Branch = Branch.Cavalry,  Name = "荒原轻骑",   Cost = 48, Wage = 2, Hp = 41, Speed = 224, Reach = 2.55f, Damage = 12, Interval = 0.95f, Tier = 1, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Archer,       Branch = Branch.Archer,   Name = "猎户弓手",   Cost = 34, Wage = 1, Hp = 26, Speed = 108, Reach = 22.0f, Damage = 8,  Interval = 1.50f, Tier = 1, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Cloth },
             // T2 — Professional faction troops
-            new() { Kind = TroopKind.Guard,        Branch = Branch.Infantry, Name = "圣冠盾卫",   Cost = 38, Wage = 2, Hp = 62, Speed = 96,  Reach = 2.00f, Damage = 11, Interval = 0.86f, Tier = 2, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.Runner,       Branch = Branch.Infantry, Name = "绯岚足轻",   Cost = 36, Wage = 2, Hp = 48, Speed = 148, Reach = 2.00f, Damage = 14, Interval = 0.58f, Tier = 2, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Guard,        Branch = Branch.Infantry, Name = "圣冠盾卫",   Cost = 38, Wage = 2, Hp = 64, Speed = 96,  Reach = 2.00f, Damage = 11, Interval = 0.86f, Tier = 2, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.Runner,       Branch = Branch.Infantry, Name = "绯岚足轻",   Cost = 36, Wage = 2, Hp = 48, Speed = 148, Reach = 2.05f, Damage = 13, Interval = 0.67f, Tier = 2, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
             new() { Kind = TroopKind.Cataphract,   Branch = Branch.Cavalry,  Name = "圣冠具装骑", Cost = 68, Wage = 4, Hp = 64, Speed = 198, Reach = 2.55f, Damage = 19, Interval = 0.98f, Tier = 3, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates },
             new() { Kind = TroopKind.Sharpshooter, Branch = Branch.Archer,   Name = "曜石精射",   Cost = 44, Wage = 2, Hp = 34, Speed = 109, Reach = 27.0f, Damage = 11, Interval = 1.30f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
             // T3/T4 — Signature elites
-            new() { Kind = TroopKind.Vanguard,     Branch = Branch.Infantry, Name = "绯岚旗本",   Cost = 66, Wage = 3, Hp = 62, Speed = 159, Reach = 2.00f, Damage = 18, Interval = 0.54f, Tier = 3, Origin = FactionId.Wu,     Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.Vanguard,     Branch = Branch.Infantry, Name = "绯岚旗本",   Cost = 66, Wage = 3, Hp = 62, Speed = 159, Reach = 2.70f, Damage = 20, Interval = 0.91f, Tier = 3, Origin = FactionId.Wu,     Heavy = true,  Armor = ArmorTier.Plates },
             new() { Kind = TroopKind.Sentinel,     Branch = Branch.Infantry, Name = "曜石禁卫",   Cost = 82, Wage = 4, Hp = 88, Speed = 99,  Reach = 2.00f, Damage = 16, Interval = 0.78f, Tier = 4, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Armor },
-            new() { Kind = TroopKind.Tiger,        Branch = Branch.Cavalry,  Name = "圣冠狮心骑", Cost = 98, Wage = 6, Hp = 84, Speed = 213, Reach = 2.55f, Damage = 25, Interval = 0.90f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Armor },
+            new() { Kind = TroopKind.Tiger,        Branch = Branch.Cavalry,  Name = "圣冠狮心骑", Cost = 98, Wage = 6, Hp = 78, Speed = 236, Reach = 2.78f, Damage = 26, Interval = 1.06f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Armor },
             new() { Kind = TroopKind.Ranger,       Branch = Branch.Archer,   Name = "绯岚风羽卫", Cost = 72, Wage = 4, Hp = 42, Speed = 120, Reach = 31.0f, Damage = 13, Interval = 1.15f, Tier = 3, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Scout,        Branch = Branch.Cavalry,  Name = "边境斥候骑", Cost = 46, Wage = 3, Hp = 46, Speed = 262, Reach = 2.55f, Damage = 15, Interval = 0.85f, Tier = 2, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Pikeman,      Branch = Branch.Infantry, Name = "曜石长矛阵", Cost = 54, Wage = 3, Hp = 70, Speed = 102, Reach = 2.85f, Damage = 16, Interval = 0.95f, Tier = 3, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.Scout,        Branch = Branch.Cavalry,  Name = "边境斥候骑", Cost = 52, Wage = 3, Hp = 46, Speed = 262, Reach = 2.55f, Damage = 15, Interval = 0.85f, Tier = 2, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Pikeman,      Branch = Branch.Infantry, Name = "曜石长矛阵", Cost = 54, Wage = 3, Hp = 70, Speed = 102, Reach = 3.05f, Damage = 16, Interval = 0.95f, Tier = 3, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
             new() { Kind = TroopKind.Lancer,       Branch = Branch.Cavalry,  Name = "圣冠枪骑",   Cost = 74, Wage = 4, Hp = 58, Speed = 246, Reach = 3.10f, Damage = 20, Interval = 0.98f, Tier = 3, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates },
             new() { Kind = TroopKind.Longbow,      Branch = Branch.Archer,   Name = "圣冠长弓手", Cost = 56, Wage = 3, Hp = 38, Speed = 98,  Reach = 35.0f, Damage = 15, Interval = 1.62f, Tier = 3, Origin = FactionId.Wei,    Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Crossbow,     Branch = Branch.Archer,   Name = "曜石弩手",   Cost = 42, Wage = 2, Hp = 36, Speed = 100, Reach = 25.0f, Damage = 13, Interval = 1.80f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.HeavyCrossbow,Branch = Branch.Archer,   Name = "曜石重弩卫", Cost = 68, Wage = 4, Hp = 52, Speed = 89,  Reach = 30.0f, Damage = 21, Interval = 2.20f, Tier = 3, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.SiegeBow,     Branch = Branch.Archer,   Name = "帝国巨弩手", Cost = 108,Wage = 7, Hp = 64, Speed = 62,  Reach = 42.0f, Damage = 36, Interval = 3.80f, Tier = 4, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.VanguardBow,  Branch = Branch.Archer,   Name = "绯岚快弩",   Cost = 60, Wage = 3, Hp = 43, Speed = 122, Reach = 24.0f, Damage = 15, Interval = 1.45f, Tier = 3, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Crossbow,     Branch = Branch.Archer,   Name = "曜石弩手",   Cost = 42, Wage = 2, Hp = 36, Speed = 100, Reach = 25.0f, Damage = 15, Interval = 1.80f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.HeavyCrossbow,Branch = Branch.Archer,   Name = "曜石重弩卫", Cost = 68, Wage = 4, Hp = 52, Speed = 89,  Reach = 30.0f, Damage = 23, Interval = 2.20f, Tier = 3, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.SiegeBow,     Branch = Branch.Archer,   Name = "帝国巨弩手", Cost = 108,Wage = 7, Hp = 64, Speed = 62,  Reach = 42.0f, Damage = 35, Interval = 3.80f, Tier = 4, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.VanguardBow,  Branch = Branch.Archer,   Name = "绯岚快弩",   Cost = 60, Wage = 3, Hp = 43, Speed = 122, Reach = 24.0f, Damage = 14, Interval = 1.35f, Tier = 3, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
             new() { Kind = TroopKind.HorseArcher,  Branch = Branch.Cavalry,  Name = "霜原骑射",   Cost = 62, Wage = 4, Hp = 42, Speed = 235, Reach = 23.0f, Damage = 11, Interval = 1.65f, Tier = 2, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
             new() { Kind = TroopKind.WhiteHorse,   Branch = Branch.Cavalry,  Name = "绯岚流云骑", Cost = 89, Wage = 5, Hp = 52, Speed = 265, Reach = 29.0f, Damage = 15, Interval = 1.50f, Tier = 4, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.WolfRider,    Branch = Branch.Cavalry,  Name = "霜牙狼骑",   Cost = 88, Wage = 5, Hp = 62, Speed = 241, Reach = 25.0f, Damage = 19, Interval = 1.80f, Tier = 4, Origin = FactionId.Bandit, Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.LiangRider,   Branch = Branch.Cavalry,  Name = "圣冠铁甲骑", Cost = 96, Wage = 6, Hp = 86, Speed = 203, Reach = 3.10f, Damage = 25, Interval = 1.12f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Armor },
+            new() { Kind = TroopKind.WolfRider,    Branch = Branch.Cavalry,  Name = "霜牙狼骑",   Cost = 88, Wage = 5, Hp = 62, Speed = 241, Reach = 25.0f, Damage = 17, Interval = 1.80f, Tier = 4, Origin = FactionId.Bandit, Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.LiangRider,   Branch = Branch.Cavalry,  Name = "圣冠铁甲骑", Cost = 96, Wage = 6, Hp = 90, Speed = 198, Reach = 3.20f, Damage = 27, Interval = 1.16f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Armor },
             new() { Kind = TroopKind.Halberd,      Branch = Branch.Infantry, Name = "帝国戟卫",   Cost = 42, Wage = 2, Hp = 54, Speed = 104, Reach = 2.70f, Damage = 15, Interval = 1.05f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
             new() { Kind = TroopKind.PalaceGuard,  Branch = Branch.Infantry, Name = "圣冠王城卫", Cost = 84, Wage = 5, Hp = 88, Speed = 94,  Reach = 2.80f, Damage = 22, Interval = 1.08f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Armor },
             new() { Kind = TroopKind.Axe,          Branch = Branch.Infantry, Name = "霜牙斧手",   Cost = 38, Wage = 2, Hp = 52, Speed = 119, Reach = 2.10f, Damage = 18, Interval = 1.09f, Tier = 2, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Danyang,      Branch = Branch.Infantry, Name = "绯岚大太刀", Cost = 66, Wage = 3, Hp = 68, Speed = 125, Reach = 2.20f, Damage = 22, Interval = 0.95f, Tier = 3, Origin = FactionId.Wu,     Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.Shanyue,      Branch = Branch.Infantry, Name = "绯岚浪人",   Cost = 48, Wage = 2, Hp = 56, Speed = 150, Reach = 2.10f, Damage = 17, Interval = 0.82f, Tier = 2, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Rattan,       Branch = Branch.Infantry, Name = "曜石圆盾手", Cost = 46, Wage = 3, Hp = 72, Speed = 118, Reach = 2.00f, Damage = 14, Interval = 0.83f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Danyang,      Branch = Branch.Infantry, Name = "绯岚大太刀", Cost = 66, Wage = 3, Hp = 68, Speed = 125, Reach = 2.55f, Damage = 24, Interval = 1.03f, Tier = 3, Origin = FactionId.Wu,     Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.Shanyue,      Branch = Branch.Infantry, Name = "绯岚浪人",   Cost = 48, Wage = 2, Hp = 56, Speed = 150, Reach = 2.10f, Damage = 16, Interval = .84f, Tier = 2, Origin = FactionId.Wu,     Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Rattan,       Branch = Branch.Infantry, Name = "曜石圆盾手", Cost = 46, Wage = 3, Hp = 62, Speed = 127, Reach = 2.00f, Damage = 14, Interval = .85f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
             new() { Kind = TroopKind.Qiang,        Branch = Branch.Cavalry,  Name = "荒原突骑",   Cost = 63, Wage = 4, Hp = 60, Speed = 243, Reach = 2.65f, Damage = 19, Interval = 0.95f, Tier = 3, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Ram,          Branch = Branch.Infantry, Name = "攻城冲车",   Cost = 98, Wage = 6, Hp = 104,Speed = 65,  Reach = 2.80f, Damage = 16, Interval = 1.80f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates },
+            new() { Kind = TroopKind.Ram,          Branch = Branch.Infantry, Name = "已废除·冲车", Cost = 98, Wage = 6, Hp = 104,Speed = 65,  Reach = 2.80f, Damage = 16, Interval = 1.80f, Tier = 4, Origin = FactionId.Wei,    Heavy = true,  Armor = ArmorTier.Plates, Deprecated = true },
             new() { Kind = TroopKind.Ladder,       Branch = Branch.Infantry, Name = "云梯工兵",   Cost = 52, Wage = 3, Hp = 58, Speed = 92,  Reach = 2.00f, Damage = 10, Interval = 1.00f, Tier = 2, Origin = FactionId.Shu,    Heavy = false, Armor = ArmorTier.Hide },
-            new() { Kind = TroopKind.Catapult,     Branch = Branch.Archer,   Name = "帝国投石机", Cost = 155,Wage = 9, Hp = 76, Speed = 58,  Reach = 46.0f, Damage = 42, Interval = 4.20f, Tier = 4, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates },
-            new() { Kind = TroopKind.YellowGuard,  Branch = Branch.Infantry, Name = "霜牙狂战士", Cost = 54, Wage = 3, Hp = 68, Speed = 122, Reach = 2.10f, Damage = 23, Interval = 1.05f, Tier = 3, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
+            new() { Kind = TroopKind.Catapult,     Branch = Branch.Archer,   Name = "已废除·投石机", Cost = 155,Wage = 9, Hp = 76, Speed = 58,  Reach = 46.0f, Damage = 42, Interval = 31.50f, Tier = 4, Origin = FactionId.Shu,    Heavy = true,  Armor = ArmorTier.Plates, Deprecated = true },
+            new() { Kind = TroopKind.YellowGuard,  Branch = Branch.Infantry, Name = "霜牙狂战士", Cost = 54, Wage = 3, Hp = 64, Speed = 122, Reach = 2.10f, Damage = 22, Interval = 1.05f, Tier = 3, Origin = FactionId.Bandit, Heavy = false, Armor = ArmorTier.Hide },
         };
 
         public static readonly PromotionPath[] Promotions =
@@ -724,37 +1412,39 @@ namespace RiverMarch.Campaign
             new() { From = TroopKind.Guard, To = TroopKind.Pikeman, Points = 4, Trait = "长矛列阵，坚守拒骑" },
             new() { From = TroopKind.Scout, To = TroopKind.Lancer, Points = 5, Trait = "长枪突击，快速接敌" },
             new() { From = TroopKind.Archer, To = TroopKind.Longbow, Points = 4, Trait = "远射重箭，射速较慢" },
-            new() { From = TroopKind.Guard,        To = TroopKind.Sentinel,     Points = 5, Trait = "精锐重甲，生命 86" },
-            new() { From = TroopKind.Runner,       To = TroopKind.Vanguard,     Points = 5, Trait = "疾行，连续出手" },
-            new() { From = TroopKind.Cataphract,   To = TroopKind.Tiger,        Points = 7, Trait = "重装精骑，生命 80" },
+            new() { From = TroopKind.Guard,        To = TroopKind.Sentinel,     Points = 5, Trait = "重盾甲卫，坚守前排" },
+            new() { From = TroopKind.Runner,       To = TroopKind.Vanguard,     Points = 5, Trait = "疾进挥薙，横扫侧翼" },
+            new() { From = TroopKind.Cataphract,   To = TroopKind.Tiger,        Points = 7, Trait = "快马挥薙，侧翼突袭" },
             new() { From = TroopKind.Sharpshooter, To = TroopKind.Ranger,       Points = 6, Trait = "射程 31，间隔更短" },
-            new() { From = TroopKind.Archer, To = TroopKind.Crossbow, Points = 2, Trait = "弩矢直射" },
-            new() { From = TroopKind.Crossbow, To = TroopKind.HeavyCrossbow, Points = 5, Trait = "重甲强弩" },
-            new() { From = TroopKind.HeavyCrossbow, To = TroopKind.SiegeBow, Points = 8, Trait = "远射攻坚" },
+            new() { From = TroopKind.Archer, To = TroopKind.Crossbow, Points = 2, Trait = "强弩直射，克制重甲" },
+            new() { From = TroopKind.Crossbow, To = TroopKind.HeavyCrossbow, Points = 5, Trait = "重甲强弩，可穿一人" },
+            new() { From = TroopKind.HeavyCrossbow, To = TroopKind.SiegeBow, Points = 8, Trait = "缓射穿阵，可穿两人" },
             new() { From = TroopKind.Crossbow, To = TroopKind.VanguardBow, Points = 4, Trait = "轻装快弩" },
             new() { From = TroopKind.Scout, To = TroopKind.HorseArcher, Points = 4, Trait = "骑马射击" },
             new() { From = TroopKind.HorseArcher, To = TroopKind.WhiteHorse, Points = 6, Trait = "白马驰射" },
             new() { From = TroopKind.HorseArcher, To = TroopKind.WolfRider, Points = 6, Trait = "披甲骑射" },
-            new() { From = TroopKind.Lancer, To = TroopKind.LiangRider, Points = 7, Trait = "重甲长枪" },
+            new() { From = TroopKind.Lancer, To = TroopKind.LiangRider, Points = 7, Trait = "重甲长枪，正面冲阵" },
             new() { From = TroopKind.Infantry, To = TroopKind.Halberd, Points = 3, Trait = "长戟迎敌" },
             new() { From = TroopKind.Halberd, To = TroopKind.PalaceGuard, Points = 6, Trait = "重甲持戟" },
-            new() { From = TroopKind.Infantry, To = TroopKind.Axe, Points = 2, Trait = "近身斧击" },
-            new() { From = TroopKind.Axe, To = TroopKind.Danyang, Points = 5, Trait = "披甲战斧" },
+            new() { From = TroopKind.Infantry, To = TroopKind.Axe, Points = 2, Trait = "重斧破盾，出手偏慢" },
+            new() { From = TroopKind.Axe, To = TroopKind.Danyang, Points = 5, Trait = "大太刀破阵" },
             new() { From = TroopKind.Runner, To = TroopKind.Shanyue, Points = 3, Trait = "轻装持斧" },
-            new() { From = TroopKind.Guard, To = TroopKind.Rattan, Points = 3, Trait = "持盾近战" },
-            new() { From = TroopKind.Guard, To = TroopKind.Ram, Points = 6, Trait = "外营夺旗人数额外 +3" },
+            new() { From = TroopKind.Guard, To = TroopKind.Rattan, Points = 3, Trait = "轻盾快步，贴近弓手" },
             new() { From = TroopKind.Runner, To = TroopKind.Ladder, Points = 3, Trait = "外营夺旗人数额外 +2" },
-            new() { From = TroopKind.SiegeBow, To = TroopKind.Catapult, Points = 8, Trait = "抛射石弹，范围伤害" },
             new() { From = TroopKind.Axe, To = TroopKind.YellowGuard, Points = 3, Trait = "重斧猛攻" },
             new() { From = TroopKind.Cavalry, To = TroopKind.Qiang, Points = 4, Trait = "轻装矛骑" },
         };
 
         public static readonly WareDef[] Wares =
         {
-            new() { Kind = GoodKind.Silk, Name = "绯岚丝绸", Weight = 1, BasePrice = 58,  Sources = new[] { "crimsonvale", "tidewatch", "silkmist" } },
-            new() { Kind = GoodKind.Tea,  Name = "岚谷名茶", Weight = 1, BasePrice = 42,  Sources = new[] { "teaslope", "pinehollow", "stonegate" } },
-            new() { Kind = GoodKind.Salt, Name = "东海海盐", Weight = 2, BasePrice = 74,  Sources = new[] { "saltmarsh", "ironhaven", "tidewatch" } },
-            new() { Kind = GoodKind.Iron, Name = "曜石精铁", Weight = 3, BasePrice = 105, Sources = new[] { "obsidian", "crownhold", "emberwell" } },
+            new() { Kind = GoodKind.Silk,   Category = GoodCategory.Trade, Name = "绯岚丝绸", IconKey = "good_0",  Weight = 1, BasePrice = 58,  Sources = new[] { "crimsonvale", "tidewatch", "silkmist" } },
+            new() { Kind = GoodKind.Tea,    Category = GoodCategory.Trade, Name = "岚谷名茶", IconKey = "good_1",  Weight = 1, BasePrice = 42,  Sources = new[] { "teaslope", "pinehollow", "stonegate" } },
+            new() { Kind = GoodKind.Salt,   Category = GoodCategory.Trade, Name = "东海海盐", IconKey = "good_2",  Weight = 2, BasePrice = 74,  Sources = new[] { "saltmarsh", "ironhaven", "tidewatch" } },
+            new() { Kind = GoodKind.Iron,   Category = GoodCategory.Craft, Name = "曜石精铁", IconKey = "good_3",  Weight = 3, BasePrice = 105, Sources = new[] { "obsidian", "crownhold", "emberwell" } },
+            new() { Kind = GoodKind.Grain,  Category = GoodCategory.Food,  Name = "金麦粮谷", IconKey = "spoil_3", Weight = 1, BasePrice = 24,  Sources = new[] { "wheatvale", "millbrook", "oakrest" } },
+            new() { Kind = GoodKind.Timber, Category = GoodCategory.Craft, Name = "苍松良木", IconKey = "spoil_0", Weight = 2, BasePrice = 38,  Sources = new[] { "pinehollow", "oakrest", "redclay" } },
+            new() { Kind = GoodKind.Fur,    Category = GoodCategory.Trade, Name = "霜原毛皮", IconKey = "gear_2",  Weight = 2, BasePrice = 86,  Sources = new[] { "frostfang", "ashhearth", "furcamp", "coldspring" } },
+            new() { Kind = GoodKind.Spice,  Category = GoodCategory.Trade, Name = "西域珍香", IconKey = "spoil_5", Weight = 1, BasePrice = 132, Sources = new[] { "obsidian", "stonegate", "ironhaven" } },
         };
 
         public static readonly BuildingDef[] Buildings =
@@ -890,13 +1580,44 @@ namespace RiverMarch.Campaign
             _ => "渡河木桥"
         };
 
+        public const int FormationCount = 8;
+        public const int DivisionCount = 6; // All + 5 divisions
+
         public static string FormationName(FormationShape s) => s switch
         {
             FormationShape.Line => "横阵",
-            FormationShape.Wedge => "锥阵",
+            FormationShape.Wedge => "锥形阵",
             FormationShape.Box => "方阵",
             FormationShape.Loose => "散阵",
+            FormationShape.Circle => "圆阵",
+            FormationShape.Echelon => "雁行阵",
+            FormationShape.CraneWing => "鹤翼阵",
+            FormationShape.FishScale => "鱼鳞阵",
             _ => "横阵"
+        };
+
+        public static FormationBonus GetFormationBonus(FormationShape s) => s switch
+        {
+            FormationShape.Line      => new FormationBonus(1.02f, 0.95f, 1.00f, 1.00f, 1.00f, "均衡稳阵 · 防+5%"),
+            FormationShape.Wedge     => new FormationBonus(1.26f, 1.12f, 1.06f, 1.12f, 1.05f, "锐锋突击 · 攻+26% 速+12%"),
+            FormationShape.Box       => new FormationBonus(0.95f, 0.80f, 0.88f, 0.88f, 1.05f, "四面拒骑 · 减伤20%"),
+            FormationShape.Loose     => new FormationBonus(0.96f, 1.08f, 0.65f, 1.14f, 0.94f, "疏朗避矢 · 抗箭35% 速+14%"),
+            FormationShape.Circle    => new FormationBonus(0.92f, 0.74f, 0.82f, 0.80f, 1.08f, "环形固守 · 减伤26% 抗围"),
+            FormationShape.Echelon   => new FormationBonus(1.04f, 1.06f, 0.94f, 1.04f, 0.82f, "展翼齐射 · 射速+22%"),
+            FormationShape.CraneWing => new FormationBonus(1.16f, 1.04f, 1.00f, 1.06f, 0.95f, "两翼包抄 · 攻+16% 速+6%"),
+            FormationShape.FishScale => new FormationBonus(1.10f, 0.86f, 0.92f, 0.94f, 1.02f, "层叠压阵 · 攻+10% 减伤14%"),
+            _                        => new FormationBonus(1.00f, 1.00f, 1.00f, 1.00f, 1.00f, "均衡列阵")
+        };
+
+        public static string DivisionName(SquadDivision d) => d switch
+        {
+            SquadDivision.All => "全军",
+            SquadDivision.Vanguard => "前锋",
+            SquadDivision.Center => "中军",
+            SquadDivision.LeftWing => "左翼",
+            SquadDivision.RightWing => "右翼",
+            SquadDivision.Rearguard => "后卫",
+            _ => "全军"
         };
 
         public static string CommandGroupName(CommandGroup g) => g switch

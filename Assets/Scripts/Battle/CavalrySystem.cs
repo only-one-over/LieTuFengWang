@@ -142,6 +142,14 @@ namespace RiverMarch.Battle
             ChargeCooldown = Mathf.Max(ChargeCooldown, seconds);
         }
 
+        // Mounted melee and steering must agree on where the pass-through manoeuvre is possible.
+        public static bool CanChargeAt(Vector3 pos, Vector3 goal)
+        {
+            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Siege || BattleTerrainHeight.WallBoxes.Count > 0) return false;
+            return !BattleTerrainHeight.HasRiverAndBridge || (Mathf.Abs(pos.z) >= 22f
+                && (pos.z * goal.z > 0f || Mathf.Abs(pos.z) >= 34f));
+        }
+
         public bool RunAiCharge(
             ref Vector3 pos,
             Vector3 goal,
@@ -152,15 +160,12 @@ namespace RiverMarch.Battle
             float seedSign,
             float dt,
             float speedMult,
-            out bool shouldSwing)
+            out bool shouldSwing, float weaponReach = 2.6f, float windup = .24f)
         {
             shouldSwing = false;
             float edge = BattleTerrainHeight.ActiveHalfExtent - 4f;
 
-            // Bridges and siege walls drop back cleanly to normal waypoint steering while preserving Speed.
-            // Only drop out when actually near the river/bridge corridor — never stall cavalry 60m away on open banks!
-            if (BattleTerrainHeight.ActiveField == BattleFieldKind.Siege) return false;
-            if (BattleTerrainHeight.HasRiverAndBridge && (Mathf.Abs(pos.z) < 22f || (pos.z * goal.z <= 0f && Mathf.Abs(pos.z) < 34f))) return false;
+            if (!CanChargeAt(pos, goal)) return false;
 
             if (BlockedTimer > 0f)
             {
@@ -217,7 +222,7 @@ namespace RiverMarch.Battle
                 Vector3 next = BattleTerrainHeight.WaypointAroundObstacles(pos, _endPoint, 0.9f);
                 float left = (_endPoint.x - pos.x) * _chargeDir.x + (_endPoint.z - pos.z) * _chargeDir.y;
                 if (left < 18f) Maneuver = CavalryManeuver.Pass;
-                if (hasLiveTarget && !_attackedInPass && d < 2.6f + Speed * 0.24f
+                if (hasLiveTarget && !_attackedInPass && d < weaponReach + Speed * windup
                     && ((goal.x - pos.x) * _chargeDir.x + (goal.z - pos.z) * _chargeDir.y) > 0f)
                 {
                     shouldSwing = true;
@@ -471,6 +476,8 @@ namespace RiverMarch.Battle
         private Quaternion _tiltRest;
         private HorseProSeat _seat;
         public bool IsSyntyHorse { get; private set; }
+        public string ActiveMountId { get; private set; }
+        public int ActiveHorseArmorTier { get; private set; }
         private Transform _hornSocket;
         private Transform _wingsSocket;
         private Renderer _horseBodyRenderer;
@@ -666,6 +673,8 @@ namespace RiverMarch.Battle
         /// </summary>
         public void ApplyMountAppearance(EquipMountDef mount, int horseArmorTier, Color? factionTint = null)
         {
+            ActiveMountId = mount != null ? mount.Id : null;
+            ActiveHorseArmorTier = horseArmorTier;
             if (_hornSocket == null || _wingsSocket == null)
             {
                 foreach (Transform t in GetComponentsInChildren<Transform>(true))
@@ -687,12 +696,11 @@ namespace RiverMarch.Battle
 
             var cat = MountVisualCatalog.Load();
             Color coatColor = mount != null ? mount.CoatTint : Color.white;
-            if (factionTint.HasValue)
-                coatColor = Color.Lerp(coatColor, factionTint.Value, 0.14f);
+            // Keep team colors on tack and barding, away from the hair and hooves.
 
             // Horse body coat:
             //  - SyntyHorse uses 10 crisp 1024x1024 hand-painted coats (keep _BaseColor pure white so art shines!)
-            //  - PolyArt uses Tex2 neutral base tinted strongly per mount
+            //  - PolyArt reuses the mesh with a separate coat palette.
             if (_horseBodyRenderer != null)
             {
                 if (IsSyntyHorse && cat != null && cat.syntyCoatMaterials != null && cat.syntyCoatMaterials.Length > 0)
@@ -710,21 +718,21 @@ namespace RiverMarch.Battle
                     return;
                 }
 
-                Material bodyMat = cat != null && cat.polyArtCoatMaterials != null && cat.polyArtCoatMaterials.Length >= 2 && !IsSyntyHorse
-                    ? cat.polyArtCoatMaterials[1] // Tex2 has clean white/grey base squares + dark hooves/eyes
-                    : (cat != null ? cat.ResolveCoatMaterial(mount, IsSyntyHorse) : null);
-                _horseBodyRenderer.sharedMaterial = bodyMat != null ? bodyMat : _defaultBodyMat;
-                ApplyMpb(_horseBodyRenderer, coatColor, 0.04f, 0.18f);
+                _horseBodyRenderer.sharedMaterial = _defaultBodyMat;
+                var bodyBlock = new MaterialPropertyBlock();
+                _horseBodyRenderer.GetPropertyBlock(bodyBlock);
+                if (cat && !IsSyntyHorse) bodyBlock.SetTexture("_BaseMap", cat.FieldPalette(false));
+                bodyBlock.SetColor("_BaseColor", coatColor);
+                bodyBlock.SetFloat("_Metallic", 0f);
+                bodyBlock.SetFloat("_Smoothness", .17f);
+                _horseBodyRenderer.SetPropertyBlock(bodyBlock);
             }
 
-            // Horse armor barding: Tier 2-4 use iron/steel (Tex2), Tier 5 & Chitu use royal gold (Tex1)
+            // Reserve warm metal for trim so the rider remains the focal point.
             if (_armourRenderer != null && showArmour)
             {
                 bool royalGold = armor.TierIndex >= 5 || (mount != null && mount.CoatIndex == 2 && !mount.UseSyntyModel);
-                Material armMat = _defaultArmourMat;
-                if (cat != null && cat.polyArtCoatMaterials != null && cat.polyArtCoatMaterials.Length >= 2)
-                    armMat = royalGold ? cat.polyArtCoatMaterials[0] : cat.polyArtCoatMaterials[1];
-                _armourRenderer.sharedMaterial = armMat;
+                _armourRenderer.sharedMaterial = _defaultArmourMat;
 
                 Color armTint = armor.BardingTint;
                 if (factionTint.HasValue) armTint = Color.Lerp(armTint, factionTint.Value, 0.25f);
@@ -733,6 +741,8 @@ namespace RiverMarch.Battle
 
                 var mpb = new MaterialPropertyBlock();
                 _armourRenderer.GetPropertyBlock(mpb);
+                if (cat && !IsSyntyHorse) mpb.SetTexture("_BaseMap", cat.FieldPalette(true));
+                if (royalGold) armTint = Color.Lerp(armTint, new Color(1f, .81f, .54f), .46f);
                 mpb.SetColor("_BaseColor", armTint);
                 if (_armourRenderer.sharedMaterial != null)
                 {

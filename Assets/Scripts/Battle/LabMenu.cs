@@ -1,6 +1,7 @@
 using System;
 using RiverMarch.Mobile;
 using RiverMarch.Campaign;
+using RiverMarch.Combat;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -67,7 +68,7 @@ namespace RiverMarch.Battle
         private Text info, totals, stepText, slotText;
         private RawImage heroPortraitImg;
         private Texture2D heroPortraitTex;
-        private Text[] customNameLabels = new Text[CustomTroopLibrary.SlotCount];
+        private Text[] customNameLabels;
         private Button launch;
         private readonly int[] steps = {1,5,10,50,100};
         private int step=1;
@@ -82,6 +83,8 @@ namespace RiverMarch.Battle
             plan.EnsureCustom();
             heroData=HeroWorkshopData.Load();
             troopLib=CustomTroopLibrary.Load();
+            plan.ResizeCustom(troopLib.slots.Length);
+            customNameLabels = new Text[troopLib.slots.Length];
             ui=new LabUI(40);
             var cameraGo=new GameObject("Lab backdrop");
             var cam=cameraGo.AddComponent<Camera>();
@@ -105,7 +108,11 @@ namespace RiverMarch.Battle
             ui.Button(top,"保存",UiSkin.LacquerCard,()=>{plan.Save("slot"+plan.slot);Refresh("已保存到方案 "+(plan.slot+1));},82);
             ui.Button(top,"读取",UiSkin.Slate,()=>{
                 var loaded=LabPlan.Load("slot"+plan.slot);
-                if (loaded!=null) plan=loaded;
+                if (loaded!=null)
+                {
+                    loaded.ResizeCustom(troopLib.slots.Length);
+                    plan=loaded;
+                }
                 Refresh(loaded==null?"此方案尚未保存":"已读取方案");
             },82);
 
@@ -113,18 +120,45 @@ namespace RiverMarch.Battle
             ui.Label(maps,"战场",UiSkin.Brass,16,70);
             foreach (BattleFieldKind f in Enum.GetValues(typeof(BattleFieldKind)))
             {
-                var btn=ui.Button(maps,CampaignCatalog.FieldName(f),UiSkin.Slate,()=>{plan.map=f;Refresh();});
+                if (f == BattleFieldKind.Siege)
+                {
+                    var siegeBtn = ui.Button(maps, "城市攻坚", UiSkin.Slate, () =>
+                    {
+                        plan.map = BattleFieldKind.Siege;
+                        plan.citySiegeSim = true;
+                        Refresh("已切换为自建城攻坚（舍弃旧版城关）：读取【城市工坊】保存的城防布局");
+                    });
+                    sync += () => siegeBtn.targetGraphic.color = plan.map == BattleFieldKind.Siege ? UiSkin.GoldBtn : UiSkin.Slate;
+                    continue;
+                }
+                var btn=ui.Button(maps,CampaignCatalog.FieldName(f),UiSkin.Slate,()=>{
+                    plan.map=f;
+                    plan.citySiegeSim = false;
+                    Refresh();
+                });
                 sync+=()=>btn.targetGraphic.color=plan.map==f ? UiSkin.GoldBtn : UiSkin.Slate;
             }
 
             var tools=ui.Bar("Presets",125,49,true);
             stepText=LabUI.Caption(ui.Button(tools,"每次 5",UiSkin.LacquerCard,()=>{step=(step+1)%steps.Length;Refresh();}));
-            ui.Button(tools,"清空我军",UiSkin.Slate,()=>{plan.blue=new Roster();plan.customBlue=new int[CustomTroopLibrary.SlotCount];Refresh();});
-            ui.Button(tools,"清空敌军",UiSkin.Slate,()=>{plan.red=new Roster();plan.customRed=new int[CustomTroopLibrary.SlotCount];Refresh();});
-            ui.Button(tools,"敌军镜像",UiSkin.Slate,()=>{plan.red=plan.blue.Clone();System.Array.Copy(plan.customBlue,plan.customRed,CustomTroopLibrary.SlotCount);Refresh();});
+            ui.Button(tools,"清空我军",UiSkin.Slate,()=>{plan.blue=new Roster();Array.Clear(plan.customBlue,0,plan.customBlue.Length);Refresh();});
+            ui.Button(tools,"清空敌军",UiSkin.Slate,()=>{plan.red=new Roster();Array.Clear(plan.customRed,0,plan.customRed.Length);Refresh();});
+            ui.Button(tools,"敌军镜像",UiSkin.Slate,()=>{plan.red=plan.blue.Clone();Array.Copy(plan.customBlue,plan.customRed,plan.customBlue.Length);Refresh();});
             ui.Button(tools,"骑兵对冲",UiSkin.LacquerCard,()=>Preset(Roster.Create(0,14,0)));
             ui.Button(tools,"百人会战",UiSkin.LacquerCard,()=>Preset(Roster.Create(25,10,15)));
             ui.Button(tools,"千人会战",UiSkin.Crimson,()=>Preset(Roster.Create(296,14,190)));
+            ui.Button(tools,"城市工坊",UiSkin.Cobalt,()=>{
+                plan.Save();
+                RiverMarch.City.CitySceneController.EnterLabSandbox();
+            });
+            var citySiegeBtn = ui.Button(tools,"城市攻坚模拟",UiSkin.Jade,()=>{
+                plan.map = BattleFieldKind.Siege;
+                plan.citySiegeSim = true;
+                plan.blue = Roster.Create(30, 6, 14);
+                plan.red = Roster.Create(34, 4, 14);
+                Refresh("已配置自建城攻坚：使用【城市工坊】城墙/城门/塔防/兵营布局（无旧版城关）");
+            });
+            sync += () => citySiegeBtn.targetGraphic.color = plan.map == BattleFieldKind.Siege ? UiSkin.GoldBtn : UiSkin.Jade;
 
             var left=ui.Area("Roster",Vector2.zero,new Vector2(.60f,1),new Vector2(10,70),new Vector2(-4,-181));
             var right=ui.Area("Commander",new Vector2(.60f,0),Vector2.one,new Vector2(4,70),new Vector2(-10,-181));
@@ -133,11 +167,12 @@ namespace RiverMarch.Battle
             ui.Label(cHead,"横列左侧 · 我军",UiSkin.Brass);
             ui.Label(cHead,"自创兵种",UiSkin.BrassBright,17,114);
             ui.Label(cHead,"右侧 · 敌军",UiSkin.Brass);
-            for(int s=0;s<CustomTroopLibrary.SlotCount;s++)
+            for(int s=0;s<customNameLabels.Length;s++)
             {
                 var row=UiSkin.AddFixedRow(list,"Custom_"+s,46,5);
                 CustomCount(row,s,true);
-                customNameLabels[s] = ui.Label(row, s < troopLib.slots.Length ? troopLib.slots[s].name : "(空槽)", UiSkin.BrassBright, 16, 114);
+                customNameLabels[s] = ui.Label(row, CustomTitle(troopLib.slots[s]), UiSkin.BrassBright, 16, 114);
+                customNameLabels[s].supportRichText = false;
                 CustomCount(row,s,false);
             }
             foreach (Branch branch in Enum.GetValues(typeof(Branch)))
@@ -149,17 +184,18 @@ namespace RiverMarch.Battle
                 ui.Label(head,"右侧 · 敌军",UiSkin.Brass);
                 foreach (var unit in CampaignCatalog.Units)
                 {
-                    if (unit.Branch!=branch) continue;
+                    if (unit.Branch!=branch || unit.Deprecated) continue;
                     var row=UiSkin.AddFixedRow(list,unit.Name,46,5);
                     Count(row,unit.Kind,true);
-                    ui.Label(row,unit.Name,UiSkin.Parchment,16,114);
+                    var profile=TroopLoadout.Official(unit.Kind);
+                    ui.Label(row,$"{unit.Name}\n<size=12><color=#D1B579>{unit.Tier}阶 · {profile.Specialty}</color></size>",UiSkin.Parchment,16,114);
                     Count(row,unit.Kind,false);
                 }
             }
             var options=ui.skin.CreateScrollArea(right,"Options",6,7);
-            var heroRow = UiSkin.AddFixedRow(options, "CustomHeroRow", 58, 6);
-            var pFrame = ui.skin.Box(heroRow, "HeroPortrait", new Color(0.08f, 0.068f, 0.056f, 0.96f), UiSkin.Brass, 1.3f, false);
-            UiSkin.SetFlex(pFrame.parent, 0, 52, 52);
+            var heroRow = UiSkin.AddFixedRow(options, "CustomHeroRow", 88, 6);
+            var pFrame = ui.skin.Box(heroRow, "HeroPortrait", new Color(0.08f, 0.068f, 0.056f, 0.96f), UiSkin.Brass, 1.5f, false);
+            UiSkin.SetFlex(pFrame.parent, 0, 82, 82);
             var pGo = new GameObject("Portrait");
             pGo.transform.SetParent(pFrame, false);
             heroPortraitImg = pGo.AddComponent<RawImage>();
@@ -170,7 +206,7 @@ namespace RiverMarch.Battle
             void SyncHeroPortrait()
             {
                 int s = ModularHeroPresetLibrary.GetActiveSlot();
-                var next = HeroPortraitService.LoadOrCapture(s, heroLib.slots[s]);
+                var next = HeroPortraitService.LoadOrCaptureWithOutfit(s, heroLib.slots[s], plan.gear);
                 if (next != null)
                 {
                     if (heroPortraitTex != null) UnityEngine.Object.Destroy(heroPortraitTex);
@@ -215,7 +251,8 @@ namespace RiverMarch.Battle
                     var tile = ui.skin.ItemTile(gRow, "LabGear_" + gearIdx, ic, CampaignCatalog.Gear[gearIdx].Name.Substring(0, 1), tierColor, false, false, badge, CampaignCatalog.Gear[gearIdx].Name, () =>
                     {
                         plan.gear.Set(slot, gid);
-                        Refresh();
+                        if (slot == EquipSlot.Armor || slot == EquipSlot.Boots) SyncHeroPortrait();
+                        Refresh($"已换装：{CampaignCatalog.Gear[gearIdx].Name}（将同步带入演武场）");
                     });
                     UiSkin.SetFlex(tile.transform, 1f, 0f, 0f);
                     var borderImg = tile.GetComponent<Image>();
@@ -231,12 +268,12 @@ namespace RiverMarch.Battle
                 }
             }
             // Horse selector with live 3D mount icon + tier badge matching Stable.Catalog[0..7]
-            string[] breedIconIds = { "mount_t1b", "mount_t1", "mount_t3", "mount_t4", "mount_t3c", "mount_t4b", "mount_sp3", "mount_sp" };
+            string[] breedIconIds = LabGearVisualMap.BreedMountIds;
             ItemTier[] breedTiers = { ItemTier.T1, ItemTier.T1, ItemTier.T3, ItemTier.T4, ItemTier.T3, ItemTier.T4, ItemTier.Special, ItemTier.Special };
-            var breedRow = UiSkin.AddFixedRow(options, "BreedVisualRow", 54f, 5f);
+            var breedRow = UiSkin.AddFixedRow(options, "BreedVisualRow", 66f, 6f);
             ui.Label(breedRow, "战马", UiSkin.Brass, 16, 52f);
             var bFrame = ui.skin.Box(breedRow, "BreedIconBox", new Color(0.09f, 0.08f, 0.07f, 0.95f), UiSkin.BrassDim, 1.3f, false);
-            UiSkin.SetFlex(bFrame.parent, 0, 48f, 48f);
+            UiSkin.SetFlex(bFrame.parent, 0, 60f, 60f);
             var bImgGo = new GameObject("BreedImg");
             bImgGo.transform.SetParent(bFrame, false);
             var bImg = bImgGo.AddComponent<Image>();
@@ -262,13 +299,13 @@ namespace RiverMarch.Battle
                 bBadge.color = btc;
                 if (bFrame.parent.TryGetComponent<Image>(out var bdr)) bdr.color = btc;
             };
-            Choice(options,"马甲",3,()=>plan.armor,i=>plan.armor=i,i=>Stable.Catalog[i+8].name);
-            Choice(options,"马镫",3,()=>plan.irons,i=>plan.irons=i,i=>Stable.Catalog[i+11].name);
-            Choice(options,"缰绳",3,()=>plan.reins,i=>plan.reins=i,i=>Stable.Catalog[i+14].name);
+            AddLabTileRow(options, "马甲", new[] { "barding_1", "barding_3", "barding_5" }, 8, () => plan.armor, v => plan.armor = v);
+            AddLabTileRow(options, "马镫", new[] { "stirrup_0", "stirrup_1", "stirrup_2" }, 11, () => plan.irons, v => plan.irons = v);
+            AddLabTileRow(options, "缰绳", new[] { "bridle_0", "bridle_1", "bridle_2" }, 14, () => plan.reins, v => plan.reins = v);
             Choice(options,"敌方",4,()=>(int)plan.enemy,i=>plan.enemy=(FactionId)i,i=>CampaignCatalog.FactionBanner((FactionId)i));
             Choice(options,"敌将",2,()=>plan.commander?1:0,i=>plan.commander=i==1,i=>i==1?"出战":"关闭");
             Choice(options,"阵距",6,()=>plan.distance/16-2,i=>plan.distance=(i+2)*16,
-                i=>plan.map==BattleFieldKind.Siege?"城防固定":((i+2)*16)+" 米");
+                i=>plan.map==BattleFieldKind.Siege?"自建城固定":((i+2)*16)+" 米");
 
             var bottom=ui.Bar("Start",8,55,false);
             info=ui.Label(bottom,"",UiSkin.Muted,15);
@@ -278,6 +315,12 @@ namespace RiverMarch.Battle
             Refresh();
         }
 
+        private static string CustomTitle(CustomTroopDef def)
+        {
+            string name = def.name ?? "";
+            return name.Length > 7 ? name.Substring(0, 6) + "…" : name;
+        }
+
         private void CustomCount(Transform parent, int slotIndex, bool ally)
         {
             int[] Arr() => ally ? plan.customBlue : plan.customRed;
@@ -285,9 +328,17 @@ namespace RiverMarch.Battle
             void Change(int delta)
             {
                 var arr = Arr();
+                if (slotIndex >= troopLib.slots.Length)
+                {
+                    arr[slotIndex] = 0;
+                    Refresh("此槽为空，可在兵种工坊中创建新兵种");
+                    return;
+                }
                 int add = Math.Min(LabPlan.Limit - TeamTotal(), delta * steps[step]);
                 arr[slotIndex] = Math.Max(0, arr[slotIndex] + add);
-                Refresh();
+                var def = troopLib.slots[slotIndex];
+                var stats = def.SyncFromEquipment();
+                Refresh(UnitSummary(def.name, stats.FinalHp, TroopLoadout.Custom(def, stats)));
             }
             var color = ally ? UiSkin.Jade : UiSkin.Crimson;
             ui.Button(parent, "−", UiSkin.Slate, () => Change(-1), 0, 22);
@@ -413,9 +464,9 @@ namespace RiverMarch.Battle
             var saveBtn = ui.skin.Btn(panel, "保存兵种", UiSkin.SealRed, () =>
             {
                 troopLib.Save();
-                for (int i = 0; i < CustomTroopLibrary.SlotCount; i++)
+                for (int i = 0; i < customNameLabels.Length; i++)
                     if (customNameLabels[i] != null)
-                        customNameLabels[i].text = i < troopLib.slots.Length ? troopLib.slots[i].name : "(空槽)";
+                        customNameLabels[i].text = CustomTitle(troopLib.slots[i]);
                 troopModal.SetActive(false);
                 Refresh($"已保存自定义兵种：{Cur().name}");
             }, 17, UiSkin.Parchment, UiSkin.Brass);
@@ -458,6 +509,36 @@ namespace RiverMarch.Battle
             });
         }
 
+        private void AddLabTileRow(Transform parent, string label, string[] iconNames, int catalogOffset, Func<int> getter, Action<int> setter)
+        {
+            var row = UiSkin.AddFixedRow(parent, "TackTileRow_" + catalogOffset, 74f, 6f);
+            ui.Label(row, label, UiSkin.Brass, 14, 52f);
+            for (int k = 0; k < 3; k++)
+            {
+                int idx = k;
+                string itemName = Stable.Catalog[catalogOffset + k].name;
+                ItemTier tier = k == 0 ? ItemTier.T1 : (k == 1 ? ItemTier.T2 : ItemTier.T3);
+                ColorUtility.TryParseHtmlString(EquipmentCatalog.TierHex(tier), out Color tierColor);
+                Sprite ic = Resources.Load<Sprite>($"ItemIcons/{iconNames[k]}");
+                var tile = ui.skin.ItemTile(row, $"LabTack_{catalogOffset}_{k}", ic, itemName.Substring(0, 1), tierColor, false, false, $"T{(int)tier}", itemName, () =>
+                {
+                    setter(idx);
+                    Refresh($"已换装：{itemName}（将同步带入演武场）");
+                });
+                UiSkin.SetFlex(tile.transform, 1f, 0f, 0f);
+                var borderImg = tile.GetComponent<Image>();
+                var innerImg = tile.transform.Find("Inner")?.GetComponent<Image>();
+                var capTxt = tile.transform.Find("Inner/Text")?.GetComponent<Text>();
+                sync += () =>
+                {
+                    bool sel = getter() == idx;
+                    if (borderImg != null) borderImg.color = sel ? UiSkin.BrassBright : tierColor;
+                    if (innerImg != null) innerImg.color = sel ? new Color(0.24f, 0.19f, 0.11f, 0.96f) : new Color(0.095f, 0.086f, 0.076f, 0.95f);
+                    if (capTxt != null) capTxt.color = sel ? UiSkin.BrassBright : UiSkin.Parchment;
+                };
+            }
+        }
+
         private void Choice(Transform parent,string label,int count,Func<int> current,Action<int> set,Func<int,string> title)
         {
             var row=UiSkin.AddFixedRow(parent,label,46,5);
@@ -478,7 +559,8 @@ namespace RiverMarch.Battle
                 int total = ally ? plan.TotalAllies : plan.TotalEnemies;
                 int add=Math.Min(LabPlan.Limit-total,delta*steps[step]);
                 team[kind]=Math.Max(0,team[kind]+add);
-                Refresh();
+                var def = CampaignCatalog.Units[(int)kind];
+                Refresh(UnitSummary(def.Name, def.BattleHp, TroopLoadout.Official(kind)));
             }
             var color=ally?UiSkin.Jade:UiSkin.Crimson;
             ui.Button(parent,"−",UiSkin.Slate,()=>Change(-1),0,22);
@@ -487,7 +569,20 @@ namespace RiverMarch.Battle
             sync+=()=>value.text=Team()[kind].ToString();
         }
 
-        private void Preset(Roster army) {plan.blue=army;plan.red=army.Clone();Refresh();}
+        private static string UnitSummary(string title, float health, TroopLoadout kit)
+        {
+            string range = kit.Ranged ? "射程" : "触及";
+            return $"{title} · {kit.Specialty} · 生命 {health:F0} · 攻击 {kit.Damage:F0} · 间隔 {kit.Cooldown:F2}秒 · {range} {kit.Reach:0.##}米";
+        }
+
+        private void Preset(Roster army)
+        {
+            plan.blue=army;
+            plan.red=army.Clone();
+            Array.Clear(plan.customBlue, 0, plan.customBlue.Length);
+            Array.Clear(plan.customRed, 0, plan.customRed.Length);
+            Refresh();
+        }
         private void Refresh(string note=null)
         {
             sync?.Invoke();
@@ -497,7 +592,8 @@ namespace RiverMarch.Battle
             slotText.text="方案 "+(plan.slot+1);
             bool ok=b>0 && b<=LabPlan.Limit && a<=LabPlan.Limit;
             launch.interactable=ok;
-            info.text=note ?? (!ok?"敌军至少 1 人，每方上限 500 人":"每方最多 500 兵，另计主将。");
+            string cityHint = plan.map == BattleFieldKind.Siege ? " [自建城攻坚模式 · 点击城市工坊可自由编辑]" : "";
+            info.text=!ok ? "敌军至少 1 人，每方上限 500 人" : note ?? "每方最多 500 兵，另计主将。"+cityHint;
         }
         private void OnDestroy()
         {

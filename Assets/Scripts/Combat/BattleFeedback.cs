@@ -66,6 +66,9 @@ namespace RiverMarch.Combat
             public Color CoreColor;
             public Color EdgeColor;
             public float HdrBoost;
+            public HeroCombatController Owner;
+            public bool FollowOwner;
+            public Vector3 Offset;
             public GameObject Go;
             public Renderer Rend;
         }
@@ -74,6 +77,8 @@ namespace RiverMarch.Combat
         {
             public bool Active;
             public bool IsTelegraph;
+            public Transform Follow;
+            public Vector3 LocalPoint;
             public Vector3 Pos;
             public float Age;
             public float Duration;
@@ -190,10 +195,41 @@ namespace RiverMarch.Combat
             float udt = Mathf.Min(Time.unscaledDeltaTime, 0.06f);
             float dt = Time.deltaTime;
             UpdateRings(dt, udt);
-            // Keep the arc near the contact pose through hit-stop. The sparkle fades in real time.
-            UpdateSlashArcs(Mathf.Lerp(dt, udt, 0.18f));
-            UpdateGlints(udt);
             UpdateChromatic(udt);
+        }
+
+        private void LateUpdate()
+        {
+            float udt = Mathf.Min(Time.unscaledDeltaTime, 0.06f);
+            UpdateSlashArcs(Time.deltaTime);
+            UpdateGlints(udt);
+            // Always tick floating damage numbers in unscaled time — even during Overview when
+            // HeroCombatController.LateUpdate returns early due to ExternalCameraOverride!
+            _occupiedCount = 0;
+            UpdateLabels(udt);
+        }
+
+        /// <summary>
+        /// Immediately hides all active floating damage numbers and micro health bars
+        /// (called when entering tactical overview so close-up hero damage never lingers on screen).
+        /// </summary>
+        public void ClearUiOverlays()
+        {
+            if (_labels != null)
+            {
+                for (int i = 0; i < _labels.Length; i++)
+                {
+                    _labels[i].Active = false;
+                    if (_labels[i].Text != null) _labels[i].Text.gameObject.SetActive(false);
+                }
+            }
+            if (_bars != null)
+            {
+                for (int i = 0; i < _bars.Length; i++)
+                {
+                    if (_bars[i].Root != null) _bars[i].Root.SetActive(false);
+                }
+            }
         }
 
         private void UpdateChromatic(float udt)
@@ -216,6 +252,9 @@ namespace RiverMarch.Combat
         private int _sparksEmittedFrame;
         private const int MaxDustPerFrame = 28;
         private const int MaxSparksPerFrame = 44;
+        // Leave room for the player's contact even when many soldiers tick first.
+        private const int ReservedDust = 8;
+        private const int ReservedSparks = 16;
 
         private void ResetFrameBudgetsIfNeeded()
         {
@@ -232,17 +271,71 @@ namespace RiverMarch.Combat
             return (_cam.transform.position - pos).sqrMagnitude <= maxDist * maxDist;
         }
 
+        internal void EmitContact(Vector3 point, Vector3 direction, in CombatContact hit, bool foreground)
+        {
+            if (!foreground && !IsNearCamera(point, 26f)) return;
+            bool broken = hit.Guard == BlockResult.GuardBreak;
+            bool blocked = hit.Guard == BlockResult.Blocked;
+            bool projectile = hit.IsProjectile;
+            bool sparks = hit.HardSurface && hit.Kind != StrikeKind.Fist;
+            Color tint = broken ? new Color(1f, .42f, .12f) : blocked ? new Color(.75f, .90f, 1f)
+                : sparks ? new Color(1f, .76f, .34f) : new Color(1f, .85f, .66f);
+            if (sparks)
+            {
+                int count = !foreground ? 3 : broken ? 18 : blocked ? 12 : projectile ? 5 : hit.Strong ? 11 : 7;
+                Vector3 spray = projectile ? (-direction + Vector3.up * .45f) : direction;
+                EmitDirectionalSparks(point, spray, tint, count, broken ? 1.05f : projectile ? .54f : .78f, foreground);
+            }
+            else
+            {
+                // A short puff moving with the blow reads as cloth, not ground dust or hot metal.
+                EmitFabricPuff(point, direction, foreground ? (hit.Strong ? 5 : 3) : 2, foreground);
+            }
+            if (foreground && (sparks || hit.Strong))
+                SpawnImpactFlash(point, tint, broken ? .98f : hit.Strong ? .65f : .40f, broken ? .12f : .075f);
+        }
+
+        private void EmitFabricPuff(Vector3 point, Vector3 direction, int count, bool foreground)
+        {
+            if (_dust == null) return;
+            count = TakeDustBudget(count, foreground);
+            Vector3 impulse = direction.normalized * 1.25f;
+            for (int i = 0; i < count; i++)
+            {
+                var puff = new ParticleSystem.EmitParams
+                {
+                    position = point + UnityEngine.Random.insideUnitSphere * .09f,
+                    velocity = impulse + UnityEngine.Random.insideUnitSphere * 1.55f,
+                    startColor = new Color(.82f, .72f, .56f, .48f),
+                    startSize = UnityEngine.Random.Range(.15f, .32f),
+                    startLifetime = UnityEngine.Random.Range(.12f, .24f)
+                };
+                _dust.Emit(puff, 1);
+            }
+        }
+
+        private int TakeDustBudget(int count, bool priority)
+        {
+            ResetFrameBudgetsIfNeeded();
+            int limit = priority ? MaxDustPerFrame : MaxDustPerFrame - ReservedDust;
+            int accepted = Mathf.Max(0, Mathf.Min(count, limit - _dustEmittedFrame));
+            _dustEmittedFrame += accepted;
+            return accepted;
+        }
+
+        private int TakeSparkBudget(int count, bool priority)
+        {
+            ResetFrameBudgetsIfNeeded();
+            int limit = priority ? MaxSparksPerFrame : MaxSparksPerFrame - ReservedSparks;
+            int accepted = Mathf.Max(0, Mathf.Min(count, limit - _sparksEmittedFrame));
+            _sparksEmittedFrame += accepted;
+            return accepted;
+        }
+
         public void EmitSparks(Vector3 pos, Color color, int count, bool priority = false)
         {
             if (_sparks == null || count <= 0) return;
-            ResetFrameBudgetsIfNeeded();
-            if (!priority)
-            {
-                int remain = MaxSparksPerFrame - _sparksEmittedFrame;
-                if (remain <= 0) return;
-                if (count > remain) count = remain;
-            }
-            _sparksEmittedFrame += count;
+            count = TakeSparkBudget(count, priority);
             for (int i = 0; i < count; i++)
             {
                 Vector3 dir = UnityEngine.Random.onUnitSphere;
@@ -259,9 +352,10 @@ namespace RiverMarch.Combat
             }
         }
 
-        public void EmitDirectionalSparks(Vector3 pos, Vector3 swingDir, Color color, int count, float speedScale = 1f)
+        public void EmitDirectionalSparks(Vector3 pos, Vector3 swingDir, Color color, int count, float speedScale = 1f, bool priority = true)
         {
             if (_sparks == null || count <= 0) return;
+            count = TakeSparkBudget(count, priority);
             Vector3 fwd = swingDir.sqrMagnitude > 0.001f ? swingDir.normalized : Vector3.forward;
             for (int i = 0; i < count; i++)
             {
@@ -281,6 +375,54 @@ namespace RiverMarch.Combat
             }
         }
 
+        public int ActiveSlashArcCount
+        {
+            get
+            {
+                if (_slashPool == null) return 0;
+                int count = 0;
+                for (int i = 0; i < _slashPool.Length; i++)
+                    if (_slashPool[i].Active) count++;
+                return count;
+            }
+        }
+
+        public int GetActiveSlashArcCountForOwner(HeroCombatController owner)
+        {
+            if (_slashPool == null || owner == null) return 0;
+            int count = 0;
+            for (int i = 0; i < _slashPool.Length; i++)
+                if (_slashPool[i].Active && _slashPool[i].Owner == owner && _slashPool[i].FollowOwner) count++;
+            return count;
+        }
+
+        /// <summary>
+        /// Detaches any previous slash arcs owned by <paramref name="owner"/> so chained swings
+        /// (especially on horseback) never drag old arcs forward or rewind their phase onto the new swing.
+        /// </summary>
+        public void ReleaseOwnerSlashArcs(HeroCombatController owner, bool hideImmediately = false)
+        {
+            if (_slashPool == null || owner == null) return;
+            for (int i = 0; i < _slashPool.Length; i++)
+            {
+                ref ActiveSlashArc existing = ref _slashPool[i];
+                if (!existing.Active || existing.Owner != owner) continue;
+                existing.FollowOwner = false;
+                if (hideImmediately)
+                {
+                    existing.Active = false;
+                    existing.Owner = null;
+                    existing.Go.SetActive(false);
+                }
+                else
+                {
+                    // Push into the final rapid fade tail at its world position so it dissolves cleanly behind the rider.
+                    existing.Age = Mathf.Max(existing.Age, existing.Duration * 0.84f);
+                    ApplySlashMpb(in existing, Mathf.Clamp01(existing.Age / existing.Duration));
+                }
+            }
+        }
+
         public void SpawnSlashArc(
             Vector3 origin,
             Vector3 forward,
@@ -294,9 +436,11 @@ namespace RiverMarch.Combat
             bool flipRightToLeft,
             float hdrBoost = 2.1f,
             float arcWidth = 0.58f,
-            float alpha = 0.96f)
+            float alpha = 0.96f,
+            HeroCombatController owner = null)
         {
             if (_slashPool == null) return;
+            if (owner != null) ReleaseOwnerSlashArcs(owner, hideImmediately: false);
             int slot = -1;
             float oldest = -1f;
             for (int i = 0; i < _slashPool.Length; i++)
@@ -321,6 +465,9 @@ namespace RiverMarch.Combat
             a.CoreColor = coreColor;
             a.EdgeColor = edgeColor;
             a.HdrBoost = hdrBoost;
+            a.Owner = owner;
+            a.FollowOwner = owner != null;
+            a.Offset = owner ? origin - owner.transform.position : Vector3.zero;
             a.Go.transform.SetPositionAndRotation(origin, baseRot * tilt);
             a.Go.transform.localScale = new Vector3(radius, radius, radius);
             a.Go.SetActive(true);
@@ -332,12 +479,12 @@ namespace RiverMarch.Combat
             SpawnGlintInternal(pos, color, maxScale, duration, isTelegraph: false);
         }
 
-        public void SpawnTelegraphGlint(Vector3 pos, Color color, float duration = 0.30f, float maxScale = 0.92f)
+        public void SpawnTelegraphGlint(Vector3 pos, Color color, float duration = 0.30f, float maxScale = 0.92f, Transform follow = null)
         {
-            SpawnGlintInternal(pos, color, maxScale, duration, isTelegraph: true);
+            SpawnGlintInternal(pos, color, maxScale, duration, isTelegraph: true, follow);
         }
 
-        private void SpawnGlintInternal(Vector3 pos, Color color, float maxScale, float duration, bool isTelegraph)
+        private void SpawnGlintInternal(Vector3 pos, Color color, float maxScale, float duration, bool isTelegraph, Transform follow = null)
         {
             if (_glintPool == null) return;
             int slot = -1;
@@ -352,6 +499,8 @@ namespace RiverMarch.Combat
             ref ActiveGlint g = ref _glintPool[slot];
             g.Active = true;
             g.IsTelegraph = isTelegraph;
+            g.Follow = follow;
+            g.LocalPoint = follow ? follow.InverseTransformPoint(pos) : Vector3.zero;
             g.Pos = pos;
             g.Age = 0f;
             g.Duration = Mathf.Max(0.05f, duration);
@@ -367,14 +516,7 @@ namespace RiverMarch.Combat
         public void EmitDust(Vector3 pos, int count, float sizeScale = 1f, bool priority = false)
         {
             if (_dust == null || count <= 0) return;
-            ResetFrameBudgetsIfNeeded();
-            if (!priority)
-            {
-                int remain = MaxDustPerFrame - _dustEmittedFrame;
-                if (remain <= 0) return;
-                if (count > remain) count = remain;
-            }
-            _dustEmittedFrame += count;
+            count = TakeDustBudget(count, priority);
             Vector3 origin = pos + Vector3.up * 0.08f;
             float szMin = 0.28f * sizeScale;
             float szMax = 0.62f * sizeScale;
@@ -482,6 +624,18 @@ namespace RiverMarch.Combat
             r.InnerGo.SetActive(isTelegraph);
         }
 
+        public int ActiveFloatingLabelCount
+        {
+            get
+            {
+                if (_labels == null) return 0;
+                int count = 0;
+                for (int i = 0; i < _labels.Length; i++)
+                    if (_labels[i].Active) count++;
+                return count;
+            }
+        }
+
         public void SpawnDamageNumber(Vector3 worldPos, string text, Color color, float scale = 1f)
         {
             if (_labels == null) return;
@@ -525,8 +679,6 @@ namespace RiverMarch.Combat
         public void UpdateUnitBars(List<BattleSoldier> soldiers, Transform hero)
         {
             if (_bars == null || _cam == null || _hudCanvas == null) return;
-            _occupiedCount = 0;
-            UpdateLabels(Mathf.Min(Time.unscaledDeltaTime, 0.06f));
             int used = 0;
             Vector3 center = hero != null ? hero.position : _cam.transform.position;
 
@@ -559,24 +711,42 @@ namespace RiverMarch.Combat
             }
         }
 
-        private void UpdateSlashArcs(float udt)
+        private void UpdateSlashArcs(float dt)
         {
             if (_slashPool == null) return;
             for (int i = 0; i < _slashPool.Length; i++)
             {
                 ref ActiveSlashArc a = ref _slashPool[i];
                 if (!a.Active) continue;
-                a.Age += udt;
+                // URP_SlashArc reaches the tip at progress .65. Drive that portion from the
+                // actual melee sweep (including hit-stop), then let only the tail fade on its own.
+                if (a.FollowOwner && a.Owner)
+                {
+                    float phase = a.Owner.SlashPhase;
+                    float end = .65f * a.Duration;
+                    if (a.Owner.IsAttacking && phase >= 0f && phase < 1f && a.Age < end)
+                    {
+                        float targetAge = Mathf.SmoothStep(.035f, .65f, phase) * a.Duration;
+                        // Strictly monotonic so a phase reset can never rewind an older slash arc!
+                        a.Age = Mathf.Max(a.Age, targetAge);
+                    }
+                    else
+                    {
+                        a.Age = Mathf.Max(a.Age, end) + dt;
+                        a.FollowOwner = false; // Detach once main sweep ends so tail stays in world space instead of dragging onto next swing!
+                    }
+                    if (a.FollowOwner) a.Go.transform.position = a.Owner.transform.position + a.Offset;
+                }
+                else a.Age += dt;
                 float t = a.Age / a.Duration;
                 if (t >= 1f)
                 {
                     a.Active = false;
+                    a.Owner = null;
                     a.Go.SetActive(false);
                     continue;
                 }
-                // Fast whip-out easing so the crescent snaps across the screen
-                float eased = 1f - Mathf.Pow(1f - Mathf.Clamp01(t), 1.85f);
-                ApplySlashMpb(in a, eased);
+                ApplySlashMpb(in a, t);
             }
         }
 
@@ -607,6 +777,7 @@ namespace RiverMarch.Combat
                 if (t >= 1f)
                 {
                     g.Active = false;
+                    g.Follow = null;
                     g.Go.SetActive(false);
                     continue;
                 }
@@ -627,7 +798,7 @@ namespace RiverMarch.Combat
                     alpha = 1f - t * t;
                     roll = g.BaseRoll + t * 28f;
                 }
-                g.Go.transform.position = g.Pos;
+                g.Go.transform.position = g.Follow ? g.Follow.TransformPoint(g.LocalPoint) : g.Pos;
                 g.Go.transform.rotation = camRot * Quaternion.Euler(0f, 0f, roll);
                 g.Go.transform.localScale = new Vector3(sc, sc, 1f);
                 Color c = g.Color;
@@ -942,7 +1113,7 @@ namespace RiverMarch.Combat
             {
                 float u = i / (float)segs;
                 float ang = Mathf.Lerp(-halfAngle, halfAngle, u);
-                float env = Mathf.Sin(u * Mathf.PI);
+                float env = Mathf.Max(0f, Mathf.Sin(u * Mathf.PI));
                 float rOuter = 1.04f;
                 float rInner = Mathf.Lerp(0.94f, 0.28f, Mathf.Pow(env, 0.62f));
                 float sa = Mathf.Sin(ang);

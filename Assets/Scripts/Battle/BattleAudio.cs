@@ -1,5 +1,6 @@
 using RiverMarch.Audio;
 using RiverMarch.Campaign;
+using RiverMarch.Combat;
 using RiverMarch.Mobile;
 using UnityEngine;
 
@@ -39,15 +40,20 @@ namespace RiverMarch.Battle
         public bool ToggleMute() => Mgr.ToggleMute();
 
         public void PlaySwing(bool heavy) => Mgr.PlaySwing(heavy);
+        internal void PlaySwing(StrikeKind kind, bool heavy) => Mgr.PlaySwing(kind, heavy);
+        internal void PlayContact(in CombatContact hit, Vector3? backgroundPos = null) => Mgr.PlayContact(hit, backgroundPos);
         public void PlayHit(bool heavy, bool kill) => Mgr.PlayHit(heavy, kill);
-        public void PlayChargeReady() => Mgr.PlayChargeReady();
+        public void PlayChargeReady(bool bow = false) => Mgr.PlayChargeReady(bow);
+        internal void PlayIncomingSwing(StrikeKind kind, Vector3 source, Vector3 player) => Mgr.PlayIncomingSwing(kind, source, player);
         public void PlayBackgroundClash() => Mgr.PlayBackgroundClash();
         public void PlayBackgroundClashAt(Vector3 worldPos) => Mgr.PlayBackgroundClash(worldPos);
         public void PlayParry(bool perfect) => Mgr.PlayParry(perfect);
-        public void PlayArrowTwang() => Mgr.PlayArrowTwang();
-        public void PlayArrowTwangAt(Vector3 worldPos) => Mgr.PlayArrowTwang(worldPos);
+        public void PlayArrowTwang(bool crossbow = false) => Mgr.PlayArrowTwang(null, crossbow);
+        public void PlayArrowTwangAt(Vector3 worldPos, bool crossbow = false) => Mgr.PlayArrowTwang(worldPos, crossbow);
         public void PlayArrowHit() => Mgr.PlayArrowHit();
-        public void PlayArrowHitAt(Vector3 worldPos) => Mgr.PlayArrowHit(worldPos);
+        public void PlayArrowHitAt(Vector3 worldPos, string surface = null) => Mgr.PlayArrowHit(worldPos, surface);
+        internal void PlayArrowPass(Vector3 position, Vector3 player) => Mgr.PlayArrowPass(position, player);
+        internal void PlayCatapult(Vector3 worldPos, bool impact) => Mgr.PlayCatapult(worldPos, impact);
         public void PlayDash() => Mgr.PlayDash();
         public void PlayFootstep(bool inWater) => Mgr.PlaySurfaceStep(inWater ? "water" : "earth");
         public void PlaySurfaceStep(string surface) => Mgr.PlaySurfaceStep(surface);

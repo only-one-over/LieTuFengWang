@@ -54,6 +54,7 @@ Shader "RiverMarch/URP_WorldMapRelief"
             #include "RiverMarchAtmosphere.hlsl"
 
             float _GlobalSnow;
+            float _StrategicBlend;
 
             TEXTURE2D(_GrassAlbedo);  SAMPLER(sampler_GrassAlbedo);
             TEXTURE2D(_GrassNormal);  SAMPLER(sampler_GrassNormal);
@@ -61,6 +62,7 @@ Shader "RiverMarch/URP_WorldMapRelief"
             TEXTURE2D(_RockNormal);   SAMPLER(sampler_RockNormal);
             TEXTURE2D(_DistanceMask); SAMPLER(sampler_DistanceMask);
             TEXTURE2D(_RoadDataMap);  SAMPLER(sampler_RoadDataMap);
+            TEXTURE2D(_TerritoryMap); SAMPLER(sampler_TerritoryMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _RoadBounds;
@@ -177,7 +179,7 @@ Shader "RiverMarch/URP_WorldMapRelief"
                 float3 flatN = normalize(cross(ddy(posWS), ddx(posWS)));
                 float3 nGeo = normalize(IN.normalWS);
                 if (dot(flatN, nGeo) < 0.0) flatN = -flatN;
-                float3 baseN = normalize(lerp(nGeo, flatN, _FacetStrength));
+                float3 baseN = normalize(lerp(nGeo, flatN, _FacetStrength * smoothstep(.012, .16, 1.0 - nGeo.y)));
 
                 float3 wTri = pow(max(abs(baseN), float3(0.0001, 0.0001, 0.0001)), 4.0);
                 wTri /= max(wTri.x + wTri.y + wTri.z, 0.0001);
@@ -196,7 +198,10 @@ Shader "RiverMarch/URP_WorldMapRelief"
 
                 half3 rawBiome = IN.color.rgb;
                 half bLum = dot(rawBiome, half3(0.299h, 0.587h, 0.114h));
-                half3 vividBiome = max(lerp(half3(bLum, bLum, bLum), rawBiome, 1.22h), half3(0.0h, 0.0h, 0.0h));
+                half grassland = smoothstep(.005h, .09h, rawBiome.g - rawBiome.b) *
+                    smoothstep(-.035h, .045h, rawBiome.g - rawBiome.r);
+                half3 vividBiome = lerp(bLum.xxx, rawBiome, .79h);
+                vividBiome = lerp(vividBiome, vividBiome * half3(1.12h, 1.02h, .84h) + half3(.052h, .062h, .013h), grassland);
 
                 half3 grassTexTint = lerp(vividBiome * gDetail, vividBiome * gCol * 2.05h, _TextureMix * 0.10h);
                 half3 rockTexTint  = lerp(vividBiome * rDetail, lerp(vividBiome * rDetail, rCol * 1.12h, 0.24h), _TextureMix * 0.72h);
@@ -205,7 +210,12 @@ Shader "RiverMarch/URP_WorldMapRelief"
                 float macroN1 = ValueNoise2D(posWS.xz * 0.032 + float2(3.1, 7.4));
                 float macroN2 = ValueNoise2D(posWS.xz * 0.095 - float2(5.2, 2.8));
                 half macro = (half)((macroN1 * 0.62 + macroN2 * 0.38) - 0.5) * 2.0h * _MacroVariation;
-                albedo *= clamp(1.0h + macro, 0.72h, 1.28h);
+                // Keep broad meadow and ochre patches legible without another texture sample.
+                half dry = smoothstep(.31h, .82h, (half)(macroN2 * .7 + macroN1 * .3));
+                albedo *= clamp(1.0h + macro, .80h, 1.20h);
+                albedo = lerp(albedo, albedo * half3(1.28h, 1.03h, .87h) + half3(.056h, .016h, .004h),
+                    dry * grassland * (1.0h - rockMask));
+                albedo += half3(.018h, .024h, .026h) * (1.0h - rockMask);
 
                 // Sample 1024x1024 Linear WorldRoadDataMap (R=Road SDF, G=Tier, B=Plaza/Bridge Apron, A=Water SDF)
                 float2 rdUV = saturate((posWS.xz - _RoadBounds.xy) / max(_RoadBounds.zw, float2(1.0, 1.0)));
@@ -219,7 +229,8 @@ Shader "RiverMarch/URP_WorldMapRelief"
                 half bankBlend = (1.0h - smoothstep(0.0h, 0.30h, waterSdf)) * smoothstep(0.05h, 0.25h, (half)baseN.y);
                 half wetEdge = 1.0h - smoothstep(0.0h, 0.09h, waterSdf);
                 half3 bankCol = lerp(_SandShoreColor.rgb, _SandShoreColor.rgb * 0.68h, wetEdge);
-                albedo = lerp(albedo, bankCol, bankBlend * 0.78h);
+                bankCol = lerp(bankCol, half3(.31h, .26h, .132h), .45h);
+                albedo = lerp(albedo, bankCol, bankBlend * .65h);
 
                 half shoreWet = 1.0h - smoothstep((half)_WaterLevel, (half)(_WaterLevel + 0.22), (half)posWS.y);
                 albedo *= lerp(1.0h, 0.80h, shoreWet * 0.65h);
@@ -233,28 +244,31 @@ Shader "RiverMarch/URP_WorldMapRelief"
                 // ---- Integrated Multi-Layer Baked Road Rendering (ZERO floating ribbon / Z-fighting!) ----
                 half isMain = smoothstep(0.70h, 0.90h, roadTier);
                 float edgeNoise = ValueNoise2D(posWS.xz * 1.35) * 0.65 + ValueNoise2D(posWS.xz * 3.1 + float2(4.2, 8.7)) * 0.35;
-                half perturbedRoad = roadSdf + (half)((edgeNoise - 0.5) * 0.075);
+                half perturbedRoad = roadSdf + (half)((edgeNoise - 0.5) * 0.049);
 
-                half halfWidthCore = lerp(0.11h, 0.145h, isMain);   // ~0.35m dirt / ~0.46m main highway core
-                half halfWidthShoulder = halfWidthCore + 0.065h;
+                half halfWidthCore = lerp(.094h, .134h, isMain);
+                half pixel = min(.06h, max(.008h, fwidth(roadSdf)));
+                half halfWidthShoulder = halfWidthCore + .096h + pixel;
 
                 half roadKeep = smoothstep(0.03h, 0.14h, waterSdf); // bridges handle over-water crossings cleanly!
                 half shoulderMask = (1.0h - smoothstep(halfWidthCore, halfWidthShoulder, perturbedRoad)) * roadKeep;
-                half coreMask     = (1.0h - smoothstep(halfWidthCore * 0.62h, halfWidthCore, perturbedRoad)) * roadKeep;
+                half coreMask     = (1.0h - smoothstep(halfWidthCore * .60h, halfWidthCore + pixel, perturbedRoad)) * roadKeep;
 
                 // High-frequency gravel/sand micro-grain & bump for tactile sunlight sparkle on dirt roads
                 float gravelFine = ValueNoise2D(posWS.xz * 11.5);
                 float gravelMed  = ValueNoise2D(posWS.xz * 4.8 + float2(9.1, 2.3));
-                half gravelTex = (half)lerp(0.78, 1.18, gravelFine * 0.58 + gravelMed * 0.42);
+                half gravelDetail = 1.0h - smoothstep(.045h, .21h, (half)length(fwidth(posWS.xz)));
+                half gravelTex = (half)lerp(.88, 1.09, lerp(gravelMed, gravelFine, .58h * gravelDetail));
 
                 half3 roadBase = lerp(_DirtRoadColor.rgb, _RoadCoreColor.rgb, isMain) * gravelTex;
-                // Symmetrical twin dark wagon wheel ruts on Main Imperial Highways!
+                roadBase = lerp(roadBase, half3(.45h, .313h, .169h), .24h);
+                // Fade the wagon tracks when the two wheel ruts merge into a single pixel.
                 half rutPos = lerp(0.0h, 0.062h, isMain);
-                half rutMask = isMain * (1.0h - smoothstep(0.0h, 0.022h, abs(roadSdf - rutPos))) * coreMask;
-                roadBase = lerp(roadBase, _RoadRutColor.rgb * gravelTex, rutMask * 0.72h);
+                half rutMask = isMain * (1.0h - smoothstep(.0h, .019h + pixel, abs(roadSdf - rutPos))) * coreMask * (1.0h - smoothstep(.018h, .052h, pixel));
+                roadBase = lerp(roadBase, _RoadRutColor.rgb * gravelTex, rutMask * .38h);
 
                 // Blend shoulder -> core + city/bridgehead cobblestone plaza apron
-                albedo = lerp(albedo, _RoadShoulderColor.rgb * gravelTex, shoulderMask * 0.85h);
+                albedo = lerp(albedo, _RoadShoulderColor.rgb * gravelTex, shoulderMask * .39h);
                 albedo = lerp(albedo, roadBase, coreMask * 0.96h);
                 if (plazaM > 0.02h && waterSdf > 0.04h)
                 {
@@ -264,12 +278,13 @@ Shader "RiverMarch/URP_WorldMapRelief"
 
                 // Subtle gravel normal perturbation on roads so angled sunlight catches real surface grit!
                 half roadNormalWeight = saturate(max(shoulderMask, plazaM * 0.5h));
+                roadNormalWeight *= gravelDetail;
                 if (roadNormalWeight > 0.02h)
                 {
                     float gx = ValueNoise2D(posWS.xz * 10.5 + float2(0.15, 0.0)) - ValueNoise2D(posWS.xz * 10.5 - float2(0.15, 0.0));
                     float gz = ValueNoise2D(posWS.xz * 10.5 + float2(0.0, 0.15)) - ValueNoise2D(posWS.xz * 10.5 - float2(0.0, 0.15));
                     float3 gravelN = normalize(float3(baseN.x - gx * 1.4, baseN.y, baseN.z - gz * 1.4));
-                    normalWS = normalize(lerp(normalWS, gravelN, roadNormalWeight * 0.75h));
+                    normalWS = normalize(lerp(normalWS, gravelN, roadNormalWeight * .30h));
                 }
 
                 half gSnow = saturate((half)_GlobalSnow);
@@ -285,6 +300,48 @@ Shader "RiverMarch/URP_WorldMapRelief"
                     float2 gLine = min(gUv, 1.0 - gUv);
                     float gMask = 1.0 - smoothstep(0.0, 0.018, min(gLine.x, gLine.y));
                     albedo = lerp(albedo, albedo * 0.80h + half3(0.06h, 0.06h, 0.05h), (half)(gMask * _GridOpacity));
+                }
+
+                // ---- Mount & Blade / Bannerlord Zoom-Out Strategic Realm Map (版图) Overlay ----
+                half strat = saturate((half)_StrategicBlend);
+                if (strat > 0.005h)
+                {
+                    half4 terr = SAMPLE_TEXTURE2D(_TerritoryMap, sampler_TerritoryMap, rdUV);
+                    half landMask = smoothstep(0.015h, 0.085h, waterSdf) * smoothstep((half)(_WaterLevel - 0.04), (half)(_WaterLevel + 0.08), (half)posWS.y);
+
+                    // Warm antique parchment relief base preserving sculpted ridges & mountain elevation
+                    half baseLum = dot(albedo, half3(0.299h, 0.587h, 0.114h));
+                    half3 parchment = half3(0.84h, 0.77h, 0.63h) * (0.64h + 0.42h * baseLum);
+                    parchment = lerp(parchment, half3(0.56h, 0.51h, 0.43h), rockMask * 0.45h);
+
+                    // Subtle antique atlas longitude/latitude hairlines across the zoomed-out continent
+                    float2 atlasUv = frac(posWS.xz * 0.045);
+                    float2 atlasLine = min(atlasUv, 1.0 - atlasUv);
+                    half atlasGrid = (half)(1.0 - smoothstep(0.0, 0.014, min(atlasLine.x, atlasLine.y)));
+                    parchment = lerp(parchment, parchment * 0.82h, atlasGrid * 0.35h);
+
+                    // Rich faction realm wash + inner saturated border band + crisp dark-ink/brass frontier line
+                    // terr.a encodes continuous border proximity: 0 = deep interior, 0.15..0.55 = inner edge, >0.55 = frontier line
+                    half hasOwner = step(0.02h, terr.r + terr.g + terr.b);
+                    half innerBand = smoothstep(0.06h, 0.42h, terr.a) * (1.0h - smoothstep(0.52h, 0.78h, terr.a));
+                    half frontierLine = smoothstep(0.50h, 0.78h, terr.a);
+
+                    half3 realmFill = lerp(parchment, terr.rgb * 0.86h + parchment * 0.18h, 0.58h * hasOwner);
+                    // Deepen faction color saturation along inner edge of each territory (Bannerlord/EU style!)
+                    realmFill = lerp(realmFill, terr.rgb * 0.74h, innerBand * 0.58h * hasOwner);
+                    // Bold dark-ink frontier line with warm brass undertone between rival realms
+                    half3 frontierCol = half3(0.14h, 0.11h, 0.08h) + terr.rgb * 0.14h;
+                    realmFill = lerp(realmFill, frontierCol, frontierLine * 0.88h * hasOwner);
+
+                    // Crisp sepia coastline & major riverbank contour ink stroke
+                    half coastInk = (1.0h - smoothstep(0.015h, 0.075h, waterSdf)) * smoothstep(0.0h, 0.02h, waterSdf);
+                    realmFill = lerp(realmFill, half3(0.24h, 0.20h, 0.15h), coastInk * 0.58h);
+
+                    // Keep main highways softly etched like ink trade routes on the parchment map
+                    half routeInk = coreMask * isMain * 0.32h;
+                    realmFill = lerp(realmFill, half3(0.36h, 0.28h, 0.18h), routeInk);
+
+                    albedo = lerp(albedo, realmFill, strat * landMask);
                 }
 
                 half ao = 1.0h;
@@ -304,10 +361,14 @@ Shader "RiverMarch/URP_WorldMapRelief"
                 half litAmt = lerp(wrapNdl, toonBlend, 0.35h);
                 half shAtten = lerp(0.48h, 1.0h, mainLight.shadowAttenuation);
 
+                // Even out harsh shadow contrast in zoomed-out strategic atlas mode while keeping 3D relief legible
+                litAmt = lerp(litAmt, 0.62h + 0.38h * wrapNdl, strat * 0.58h);
+                shAtten = lerp(shAtten, 0.88h, strat * 0.62h);
+
                 half3 litColor = mainLight.color * ((0.20h + litAmt * 0.88h) * shAtten);
-                half3 shadowFill = _ShadowTint.rgb * 0.52h;
+                half3 shadowFill = _ShadowTint.rgb * .66h + half3(.035h, .053h, .071h);
                 half3 combinedLight = lerp(shadowFill, max(litColor, shadowFill * 0.82h), saturate(wrapNdl * shAtten * 1.15h));
-                half3 col = albedo * combinedLight * ao;
+                half3 col = albedo * (combinedLight + half3(.072h, .084h, .104h)) * ao;
 
                 float3 viewDir = GetWorldSpaceNormalizeViewDir(posWS);
                 half rim = pow(max(1.0h - saturate((half)dot(normalWS, viewDir)), 0.0001h), 4.0h) * _RimStrength * saturate(ndlRaw + 0.15h);
@@ -320,7 +381,7 @@ Shader "RiverMarch/URP_WorldMapRelief"
                     col += mainLight.color * spec;
                 }
 
-                col = MixFog(min(col * 0.94h, half3(6.0h, 6.0h, 6.0h)), IN.fogFactor);
+                col = MixFog(min(col, half3(6.0h, 6.0h, 6.0h)), IN.fogFactor);
                 return half4(col, 1.0h);
             }
             ENDHLSL

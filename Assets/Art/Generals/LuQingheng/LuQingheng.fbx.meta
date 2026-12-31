@@ -7,6 +7,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Char_Eye_Brown
+    second: {fileID: 2100000, guid: 3037be69534429f4aa3e2dd079cb5ff4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: LuQingheng_Head
+    second: {fileID: 2100000, guid: d91d031ebebcab54597ae0ca6ab5e6eb, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: LuQingheng_PBR
     second: {fileID: 2100000, guid: b2582421f0091724e8dbe300ef051d3b, type: 2}
   - first:
@@ -792,7 +802,7 @@ ModelImporter:
     maximumMeshLod: -1
     importUVs: -1
     importVertexColors: 1
-    meshOptimizationFlags: -1
+    meshOptimizationFlags: -2
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001

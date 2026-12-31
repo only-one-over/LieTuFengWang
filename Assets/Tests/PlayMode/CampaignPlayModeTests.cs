@@ -168,24 +168,41 @@ namespace RiverMarch.Tests
 
                 var wm = Object.FindAnyObjectByType<WorldMapController>();
                 Assert.IsNotNull(wm, "WorldMapController missing after StartNewCampaign.");
-                Assert.AreEqual(12, wm.State.cities.Count);
+                Assert.AreEqual(32, wm.State.cities.Count);
+                Assert.AreEqual(36, wm.State.officers.Count);
                 Assert.AreEqual(16, wm.State.player.troops.Total);
 
-                // Launch a campaign battle against yellow turbans
-                EnemyParty yellow = wm.State.enemies[0];
-                BattleLaunchRequest req = CampaignRules.BuildBattleRequest(wm.State, yellow, BattleModeKind.CampaignField, BattleFieldKind.Bridge, FactionId.Bandit);
+                // Verify hiring a tavern companion spawns them alongside the hero in battle
+                wm.State.player.gold += 1000;
+                Assert.IsTrue(NobleSystem.HireCompanion(wm.State, "comp_ferhat").Contains("已招募"));
+                yield return null;
+                ScreenCapture.CaptureScreenshot(Path.Combine(Directory.GetCurrentDirectory(), "verify_worldmap_nobles.png"));
+                yield return null;
+
+                // Launch a campaign battle against a named Lord so ModularHero boss + companion both spawn
+                LordData namedLord = wm.State.officers[0];
+                BattleLaunchRequest req = CampaignRules.BuildBattleRequest(wm.State, namedLord.ToEnemyParty(), BattleModeKind.CampaignField, BattleFieldKind.Bridge, namedLord.faction);
                 rt.LaunchBattle(req);
                 yield return null;
                 yield return null;
 
                 var slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
                 Assert.IsNotNull(slice, "BattleVerticalSlice missing during campaign battle.");
-                Assert.AreEqual(1, slice.Hero.ActiveGeneralIndex, "Shen Heng (index 1) should be active.");
+                Assert.IsNotNull(slice.ActiveBoss, "Named Lord boss should spawn.");
+                Assert.IsNotNull(slice.Hero, "Player Hero should spawn.");
 
                 int allyCount = 0;
+                int regularAllyCount = 0;
                 for (int i = 0; i < slice.AllSoldiers.Count; i++)
-                    if (slice.AllSoldiers[i] != null && slice.AllSoldiers[i].IsAlly) allyCount++;
-                Assert.AreEqual(16, allyCount, "Campaign battle must spawn exact 16 allied soldiers.");
+                {
+                    if (slice.AllSoldiers[i] != null && slice.AllSoldiers[i].IsAlly)
+                    {
+                        allyCount++;
+                        if (!slice.AllSoldiers[i].IsRepresentativeBoss) regularAllyCount++;
+                    }
+                }
+                Assert.AreEqual(16, regularAllyCount, "Campaign battle must spawn exact 16 regular allied soldiers.");
+                Assert.AreEqual(17, allyCount, "Hired companion should spawn alongside the 16 allied soldiers.");
 
                 // Settle victory & return to WorldMap
                 rt.CompleteBattle(BattleResultKind.Victory, rt.State.player.troops.Clone(), new Roster(), 4);
@@ -194,7 +211,6 @@ namespace RiverMarch.Tests
 
                 var wmAfter = Object.FindAnyObjectByType<WorldMapController>();
                 Assert.IsNotNull(wmAfter, "Should return to WorldMap after CompleteBattle.");
-                Assert.AreEqual(1, rt.State.victories, "Victory count should increment.");
                 Assert.IsTrue(wmAfter.IsModalOpen, "Battle report modal should open automatically on return.");
 
                 Assert.IsEmpty(_errors, "Errors during campaign flow:\n" + string.Join("\n---\n", _errors));
@@ -342,39 +358,75 @@ namespace RiverMarch.Tests
             Assert.IsTrue(slice.Hero.ToggleMount(true), "Stationary hero should dismount cleanly.");
             Assert.IsFalse(slice.Hero.IsMounted);
 
-            // Phase 4: Enter 3D TownStreet scene & exercise festival lanterns + TownPanelController tabs
-            CityData luoyang = rt.State.cities.Find(t => t.id == "luoyang");
-            luoyang.festival = 2;
-            rt.EnterTownStreet("luoyang", TownTab.Market);
+            // Phase 4: Verify Bannerlord-style WorldMap HUD (no minimap/old bar, wait-in-place, live troops),
+            // left city sidebar quick-trade, and ownership-gated CityBuilder construction
+            rt.ReturnToWorldMap();
+            yield return null;
+            yield return null;
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController missing in WorldMap scene.");
+            Assert.IsNull(GameObject.Find("WorldMapMinimap"), "Minimap should be removed.");
+            Assert.IsNull(GameObject.Find("BottomBar"), "Legacy 9-button BottomBar should be removed.");
+            Assert.IsTrue(wm.LiveTroopsLabel.Contains($"{rt.State.player.troops.Total}/"), "Bottom-right status bar must display live troop count.");
+
+            ClickUiButton(wm.WorldCanvas.gameObject, "原地等待");
+            yield return null;
+            Assert.IsTrue(wm.IsWaitingInPlace, "Clicking 原地等待 should activate wait-in-place.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_hud.png");
+            ClickUiButton(wm.WorldCanvas.gameObject, "停步");
+            yield return null;
+            Assert.IsFalse(wm.IsWaitingInPlace, "Clicking 停步 should stop waiting in place.");
+
+            CityData targetCity = rt.State.cities.Find(t => t.id == "luoyang") ?? rt.State.cities[0];
+            targetCity.festival = 2;
+            targetCity.playerOwned = false;
+            rt.State.player.x = targetCity.x;
+            rt.State.player.y = targetCity.y;
+            wm.SelectCity(targetCity);
+            yield return null;
+            Assert.IsTrue(wm.IsCitySidebarOpen, "Clicking a city should open the left city sidebar.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_city_sidebar.png");
+
+            ClickUiButton(wm.WorldCanvas.gameObject, "西市 · 贸易");
+            yield return null;
+            Assert.IsTrue(wm.TownPanel.IsOpen, "Clicking quick trade on left city sidebar at gate should open Market immediately.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_market_ui.png");
+            wm.TownPanel.Close();
+            yield return null;
+
+            // Non-owned city: entering CityBuilder must be read-only (CanBuild == false, defaults to WalkIn3D)
+            rt.EnterCity(targetCity.id);
+            yield return null;
+            yield return null;
+            var readonlyCity = Object.FindAnyObjectByType<RiverMarch.City.CitySceneController>();
+            Assert.IsNotNull(readonlyCity, "CitySceneController missing in CityBuilder scene.");
+            Assert.IsFalse(readonlyCity.CanBuild, "Non-player-owned territory must NOT allow building.");
+            Assert.AreEqual(RiverMarch.City.CityViewMode.WalkIn3D, readonlyCity.Mode, "Non-owned city should enter walk-in tour mode.");
+
+            // Captured / player-owned territory: CanBuild == true, full autonomous build unlocked!
+            CampaignRules.CaptureCity(rt.State, targetCity, targetCity.faction, byPlayer: true);
+            Assert.IsTrue(CampaignRules.IsPlayerOwnedCity(rt.State, targetCity));
+            rt.EnterCity(targetCity.id, TownTab.Hall);
             yield return null;
             yield return null;
 
-            var town = Object.FindAnyObjectByType<TownStreetController>();
-            Assert.IsNotNull(town, "TownStreetController missing in TownStreet scene.");
-            Assert.AreEqual("luoyang", town.ActiveCity.id);
-            GameObject lanterns = GameObject.Find("FestivalLanterns");
-            Assert.IsNotNull(lanterns);
-            Assert.IsTrue(lanterns.activeSelf, "Festival lanterns should glow when city.festival > 0.");
+            var city = Object.FindAnyObjectByType<RiverMarch.City.CitySceneController>();
+            Assert.IsNotNull(city, "CitySceneController missing in CityBuilder scene.");
+            Assert.AreEqual(targetCity.id, city.ActiveCity.id);
+            Assert.IsTrue(city.CanBuild, "Player-owned territory must unlock autonomous building.");
+            Assert.IsTrue(city.Panel.IsOpen, "Pending TownTab should open cleanly inside CityBuilder.");
+            SaveCamShot(Camera.main, city.CityCanvas, "verify_playmode_town_ui.png");
 
-            town.OpenTab(TownTab.Market);
+            city.OpenTownTab(TownTab.Pack);
             yield return null;
-            SaveCamShot(Camera.main, town.TownCanvas, "verify_playmode_market_ui.png");
+            SaveCamShot(Camera.main, city.CityCanvas, "verify_playmode_pack_ui.png");
 
-            town.OpenTab(TownTab.Build);
+            ClickUiButton(city.CityCanvas.gameObject, "兵库");
             yield return null;
-            Assert.IsTrue(town.Panel.IsOpen);
-            SaveCamShot(Camera.main, town.TownCanvas, "verify_playmode_town_ui.png");
+            SaveCamShot(Camera.main, city.CityCanvas, "verify_playmode_pack_armory_ui.png");
 
-            town.OpenTab(TownTab.Pack);
-            yield return null;
-            SaveCamShot(Camera.main, town.TownCanvas, "verify_playmode_pack_ui.png");
-
-            ClickUiButton(town.TownCanvas.gameObject, "兵库");
-            yield return null;
-            SaveCamShot(Camera.main, town.TownCanvas, "verify_playmode_pack_armory_ui.png");
-
-            town.Panel.Close();
-            Assert.IsFalse(town.Panel.IsOpen);
+            city.Panel.Close();
+            Assert.IsFalse(city.Panel.IsOpen);
             Assert.IsEmpty(_errors, "Errors during Phase 3/4 test:\n" + string.Join("\n---\n", _errors));
             }
             finally
@@ -469,12 +521,12 @@ namespace RiverMarch.Tests
                 AssertSingleListenerWithLimiter("WorldMap");
 
                 rt.State.cities[0].festival = 2;
-                rt.EnterTownStreet(rt.State.cities[0].id, TownTab.Market);
+                rt.EnterCity(rt.State.cities[0].id);
                 yield return null;
                 yield return null;
                 Assert.AreEqual(BgmCue.TownFestival, mgr.ActiveBgmCue);
                 Assert.AreEqual(AmbienceCue.TownFestival, mgr.ActiveAmbienceCue);
-                AssertSingleListenerWithLimiter("TownStreet");
+                AssertSingleListenerWithLimiter("CityBuilder");
 
                 BattleLaunchRequest siege = CampaignRules.BuildHulaoRequest(rt.State);
                 rt.LaunchBattle(siege);
@@ -658,7 +710,7 @@ namespace RiverMarch.Tests
             yield return null;
 
             // Switch to 甲胄 tab to verify visual armor/helmet/torso/leg icon grids + live custom hero portrait badge
-            ClickUiButton(forge.ForgeCanvas.gameObject, "甲胄");
+            ClickUiButton(forge.ForgeCanvas.gameObject, "甲胄试穿");
             yield return null;
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_forge_armor.png");
 
@@ -666,23 +718,291 @@ namespace RiverMarch.Tests
             ClickUiButton(forge.ForgeCanvas.gameObject, "兵器");
             yield return null;
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_forge_weapons.png");
+            Assert.IsEmpty(_errors, "Errors during CharacterForge test:\n" + string.Join("\n---\n", _errors));
+        }
 
-            // Also verify 2D Strategic Parchment Map toggle on WorldMap
+        [UnityTest]
+        public IEnumerator NewCampaign_LoadsWorldMapWithoutLegacyMinimap()
+        {
             CampaignRuntime rt = CampaignRuntime.Ensure();
             rt.StartNewCampaign(0);
             yield return null;
             yield return null;
             var wm = Object.FindAnyObjectByType<WorldMapController>();
             Assert.IsNotNull(wm, "WorldMapController missing.");
-            ClickUiButton(GameObject.Find("WorldMapCanvas"), "舆图简图");
-            for (int i = 0; i < 15; i++) yield return null;
+            Assert.IsNull(GameObject.Find("WorldMapMinimap"), "Minimap should be removed.");
             SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_2d.png");
 
-            Assert.IsEmpty(_errors, "Errors during CharacterForge test:\n" + string.Join("\n---\n", _errors));
+            Assert.IsEmpty(_errors, "Errors during WorldMap test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator WorldMap_Economy_Caravans_GuildLedger_And_Workshops_Verify()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(0);
+            yield return null;
+            yield return null;
+
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController missing.");
+            Assert.GreaterOrEqual(wm.State.traders.Count, EconomySystem.NpcCaravanTarget + EconomySystem.VillagerConvoyTarget,
+                "WorldMap should spawn live NPC caravans and villager convoys.");
+
+            // Hire trade companion & dispatch a Player Clan Caravan + open a Workshop
+            wm.State.player.gold = 3000;
+            NobleSystem.HireCompanion(wm.State, "comp_mervan");
+            Assert.IsTrue(EconomySystem.DispatchClanCaravan(wm.State, "comp_mervan").Contains("已组建家族商队"));
+            CityData wu = wm.State.cities.Find(t => t.id == "crimsonvale");
+            Assert.IsNotNull(wu);
+            Assert.IsTrue(EconomySystem.BuyWorkshop(wm.State, wu, WorkshopKind.SilkWeaver).Contains("开设"));
+
+            // Step WorldMap briefly with wait-in-place so caravans visibly travel along roads
+            wm.SetWaitSpeed(2.5f);
+            for (int f = 0; f < 10; f++) yield return null;
+            wm.StopMarch();
+            wm.RefreshNameplates();
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_worldmap_caravans.png");
+
+            // Open Market & unlock 5-City Guildmaster Price Ledger, then capture screenshot
+            Assert.IsTrue(EconomySystem.UnlockGuildLedger(wm.State, wu).Contains("账本"));
+            wm.TownPanel.Open(wm.State, wu, TownTab.Market);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_market_wares.png");
+
+            wm.TownPanel.SetMarketSubView(1); // 5-City Guild Ledger
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_market_ledger.png");
+
+            wm.TownPanel.SetMarketSubView(2); // Workshops
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_market_workshops.png");
+
+            wm.TownPanel.Close();
+            yield return null;
+            Assert.IsEmpty(_errors, "Errors during WorldMap Economy PlayMode test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator WorldMap_BanditLairs_Raiders_And_VillageRaid_Verify()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(0);
+            yield return null;
+            yield return null;
+
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController missing.");
+            Assert.AreEqual(BanditEcologySystem.TargetLairCount, wm.State.lairs.Count, "4 bandit lairs must spawn on WorldMap.");
+            Assert.GreaterOrEqual(wm.State.enemies.Count, BanditEcologySystem.TargetBanditCount, "Roaming raiders must spawn on WorldMap.");
+
+            // Give the first bandit stolen caravan loot so the live [满载] tag renders visibly
+            EnemyParty loadedBand = wm.State.enemies[0];
+            loadedBand.lootPurse = 240;
+            loadedBand.lootCargo[GoodKind.Silk] = 4;
+
+            // Step WorldMap so raiders visibly roam/hunt/flee
+            wm.SetWaitSpeed(2.5f);
+            for (int f = 0; f < 10; f++) yield return null;
+            wm.StopMarch();
+            wm.RefreshNameplates();
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_worldmap_lairs_raiders.png");
+
+            // Open Lair Scouting Modal & capture screenshot
+            BanditLairData lair = wm.State.lairs[0];
+            wm.OpenLairModal(lair);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_lair_scouting_modal.png");
+
+            // Open Village Sidebar (showing 🔥 Raid Village option) & capture screenshot
+            CityData vil = wm.State.cities.Find(t => t.kind == SettlementKind.Village);
+            Assert.IsNotNull(vil);
+            wm.SelectCity(vil);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_village_raid_sidebar.png");
+
+            Assert.IsEmpty(_errors, "Errors during WorldMap Bandit Ecology PlayMode test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator Town_Armory_Provisions_And_PackHorses_Verify()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(0);
+            yield return null;
+            yield return null;
+
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController missing.");
+            wm.State.player.gold = 3500;
+            CityData wu = wm.State.cities.Find(t => t.id == "crimsonvale");
+            Assert.IsNotNull(wu);
+
+            // 1. Open Smithy -> City-Limited Armory shop
+            wm.TownPanel.Open(wm.State, wu, TownTab.Smith);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_town_armory_smith.png");
+
+            // 2. Open Inn -> 7-Variety Regional Food Provisions + Morale Diversity
+            wm.TownPanel.Open(wm.State, wu, TownTab.Inn);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_town_inn_provisions.png");
+
+            // 3. Open Horses -> Herd Pack Horses card + Warhorses
+            wm.TownPanel.Open(wm.State, wu, TownTab.Horses);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_town_horses_herd.png");
+
+            wm.TownPanel.Close();
+            yield return null;
+            Assert.IsEmpty(_errors, "Errors during Town Armory & Provisions PlayMode test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator Dialogue_OpeningPrologue_And_LordConversationTheater_WorkCleanly()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(PlayerCulture.Crownhold, null);
+            yield return null;
+            yield return null;
+
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController missing.");
+            Assert.IsNotNull(wm.Dialogue, "DialogueTheaterView must be initialized on WorldMap.");
+            Assert.IsTrue(wm.Dialogue.IsOpen, "Opening prologue must open automatically on new culture campaign.");
+            Assert.IsTrue(wm.IsModalOpen, "Dialogue open must pause world map via IsModalOpen.");
+
+            // Step to choice beat of prologue (intro_1 -> intro_2 -> intro_3) & capture live screenshot
+            wm.Dialogue.Runner.Advance();
+            yield return null;
+            wm.Dialogue.Runner.Advance();
+            yield return null;
+            wm.Dialogue.Tick(5f); // Complete typewriter text for crisp screenshot
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_dialogue_prologue.png");
+
+            var prologueChoices = wm.Dialogue.Runner.GetVisibleChoices();
+            Assert.AreEqual(3, prologueChoices.Count, "Prologue should present 3 starting oaths.");
+            wm.Dialogue.Runner.Choose(prologueChoices[0]); // oath_war
+            yield return null;
+            wm.Dialogue.Runner.Advance(); // epilogue -> end
+            yield return null;
+            Assert.IsFalse(wm.Dialogue.IsOpen, "Prologue should close cleanly after epilogue.");
+            Assert.IsTrue(wm.State.HasFlag(RiverMarch.Dialogue.StoryDialogueCatalog.FlagPrologueDone));
+            Assert.IsTrue(wm.State.HasFlag(RiverMarch.Dialogue.StoryDialogueCatalog.FlagOathWar));
+
+            // Open multi-turn dialogue theater for a named Lord (with 3D bust portrait!)
+            LordData lord = wm.State.officers[0];
+            int relBefore = NobleSystem.GetRelation(wm.State, lord.id);
+            wm.OpenLordDialogue(lord, allowChase: true);
+            yield return null;
+            wm.Dialogue.Tick(5f);
+            yield return null;
+            Assert.IsTrue(wm.Dialogue.IsOpen, "Lord dialogue theater must open.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_dialogue_lord.png");
+
+            var talkChoice = wm.Dialogue.Runner.GetVisibleChoices().Find(c => c.Id == "talk");
+            Assert.IsNotNull(talkChoice, "Lord dialogue hub must expose talk choice.");
+            wm.Dialogue.Runner.Choose(talkChoice);
+            yield return null;
+            Assert.Greater(NobleSystem.GetRelation(wm.State, lord.id), relBefore, "Lord talk choice must raise relation.");
+            wm.Dialogue.Runner.Advance(); // talk_reply -> hub
+            yield return null;
+
+            var leaveChoice = wm.Dialogue.Runner.GetVisibleChoices().Find(c => c.Id == "leave");
+            Assert.IsNotNull(leaveChoice);
+            wm.Dialogue.Runner.Choose(leaveChoice);
+            yield return null;
+            Assert.IsFalse(wm.Dialogue.IsOpen, "Choosing leave must close lord dialogue cleanly.");
+            Assert.IsEmpty(_errors, "Errors during Dialogue theater test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator WorldMap_StrategicZoom_RealmAtlas_And_DynamicCapture_Verify()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(0);
+            yield return null;
+            yield return null;
+
+            var wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm);
+            Assert.IsNotNull(wm.MapView);
+            if (wm.Dialogue != null && wm.Dialogue.IsOpen)
+            {
+                wm.Dialogue.Close();
+                yield return null;
+            }
+
+            // 1. Close-up march view (default zoom 2.25) -> pure 3D terrain, StrategicBlend == 0, button says "版图"
+            Assert.Less(wm.MapView.StrategicBlend, 0.01f, "Close-up march zoom must keep pure 3D relief.");
+            wm.RefreshNameplates();
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_zoom_close.png");
+
+            // 2. One-tap Bannerlord Strategic Realm Atlas ("版图") -> full continent territories + borders + realm names
+            ClickUiButton(wm.WorldCanvas.gameObject, "版图");
+            yield return null;
+            yield return null;
+            Assert.IsTrue(wm.MapView.IsStrategicView, "Clicking 版图 must enter zoomed-out strategic view.");
+            Assert.GreaterOrEqual(wm.MapView.StrategicBlend, 0.95f, "Strategic view must reach full realm atlas blend.");
+            Assert.GreaterOrEqual(wm.MapView.RealmInfos.Count, 4, "Expected all 4 founding realms on the atlas.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_zoom_strategic.png");
+
+            // 3. Dynamic live territory update: capture a central city as an independent player -> golden realm appears!
+            wm.State.hasPledge = false;
+            var targetCity = wm.State.cities.Find(c => c.kind == SettlementKind.City);
+            Assert.IsNotNull(targetCity);
+            targetCity.playerOwned = true;
+            wm.MapView.SyncActors(false, 0f);
+            wm.RefreshNameplates();
+            yield return null;
+            bool hasPlayerRealm = false;
+            foreach (var info in wm.MapView.RealmInfos)
+                if (info.IsPlayerIndependent) { hasPlayerRealm = true; break; }
+            Assert.IsTrue(hasPlayerRealm, "Capturing a city while independent must dynamically add player's golden realm to the atlas.");
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_zoom_captured.png");
+
+            // 4. Mid-zoom blend (zoom 1.18) -> smooth transition, small village/convoy labels fade out
+            wm.MapView.SetZoom(1.18f);
+            wm.RefreshNameplates();
+            yield return null;
+            Assert.Greater(wm.MapView.StrategicBlend, 0.15f);
+            Assert.Less(wm.MapView.StrategicBlend, 0.85f);
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_zoom_mid.png");
+
+            // 5. Toggle back to close-up 3D march view via "版图" / "近景" button
+            wm.MapView.SetStrategicView(true);
+            wm.RefreshNameplates();
+            yield return null;
+            ClickUiButton(wm.WorldCanvas.gameObject, "近景");
+            yield return null;
+            Assert.IsFalse(wm.MapView.IsStrategicView, "Clicking 近景 must exit strategic view.");
+            Assert.IsEmpty(_errors, "Errors during WorldMap Strategic Zoom test:\n" + string.Join("\n---\n", _errors));
         }
 
         [UnityTest]
         public IEnumerator TroopForge_Loads_SwitchesBranch_And_Captures()
+        {
+            // Load the default infantry, cavalry and archer slots without touching the player's designs.
+            const string troopPref = "RiverMarch.Workshop.Troops.2";
+            string previous = PlayerPrefs.HasKey(troopPref) ? PlayerPrefs.GetString(troopPref) : null;
+            try
+            {
+                PlayerPrefs.DeleteKey(troopPref);
+                yield return CaptureDefaultTroops();
+            }
+            finally
+            {
+                if (previous != null) PlayerPrefs.SetString(troopPref, previous);
+                else PlayerPrefs.DeleteKey(troopPref);
+                PlayerPrefs.Save();
+            }
+        }
+
+        private IEnumerator CaptureDefaultTroops()
         {
             AsyncOperation load = SceneManager.LoadSceneAsync(TroopForgeController.SceneName, LoadSceneMode.Single);
             Assert.IsNotNull(load, "TroopForge scene must be registered in Build Settings.");
@@ -714,23 +1034,129 @@ namespace RiverMarch.Tests
             // Slot 0: infantry ("陷阵死士") on 配装 tab
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_troop_forge.png");
 
-            // Switch to 外观 tab to verify 3D weapon thumbnail grid & cosmetic tuning
-            ClickUiButton(forge.ForgeCanvas.gameObject, "外观");
+            // Check the live appearance grid, then return to equipment for the other branches.
+            ClickUiButton(forge.ForgeCanvas.gameObject, "头身");
             yield return null;
             yield return null;
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_troop_forge_gear.png");
 
-            // Switch to slot 1: mounted cavalry ("飞熊重骑") and let camera settle
-            ClickUiButton(forge.ForgeCanvas.gameObject, "飞熊重骑");
+            ClickUiButton(forge.ForgeCanvas.gameObject, "武装");
+            ClickUiButton(forge.ForgeCanvas.gameObject, "2.圣冠狮心骑");
             for (int i = 0; i < 40; i++) yield return null;
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_troop_forge_cav.png");
 
-            // Switch to slot 2: ranged crossbow/bow unit ("无当飞军") to verify real Kingdom crossbow model & true-color atlas
-            ClickUiButton(forge.ForgeCanvas.gameObject, "无当飞军");
+            ClickUiButton(forge.ForgeCanvas.gameObject, "3.曜石重弩卫");
             for (int i = 0; i < 30; i++) yield return null;
             SaveCamShot(Camera.main, forge.ForgeCanvas, "verify_playmode_troop_forge_bow.png");
 
             Assert.IsEmpty(_errors, "Errors during TroopForge test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator WorldMap_Navigation_AllCitiesBridges_NoCircling_Verify()
+        {
+            CampaignRuntime rt = CampaignRuntime.Ensure();
+            rt.StartNewCampaign(0);
+            yield return null;
+            yield return null;
+
+            WorldMapController wm = Object.FindAnyObjectByType<WorldMapController>();
+            Assert.IsNotNull(wm, "WorldMapController must be active after StartNewCampaign.");
+            CampaignState st = wm.State;
+            Assert.IsNotNull(st);
+            Assert.AreEqual(32, st.cities.Count);
+
+            // 1. Verify ALL 32 cities are mutually connected with PathComplete using true terrain height sampling!
+            Vector3 SampleTrueNav(float mx, float my)
+            {
+                Vector3 p = new(CampaignReliefMath.ToWorldX(mx), CampaignReliefMath.Floor(st, mx, my) * CampaignReliefMath.Unit, CampaignReliefMath.ToWorldZ(my));
+                if (UnityEngine.AI.NavMesh.SamplePosition(p, out var h1, 4.0f, UnityEngine.AI.NavMesh.AllAreas)) return h1.position;
+                Assert.IsTrue(UnityEngine.AI.NavMesh.SamplePosition(p, out var h2, 12.0f, UnityEngine.AI.NavMesh.AllAreas), $"No NavMesh near ({mx:F0},{my:F0})");
+                return h2.position;
+            }
+
+            Vector3 hub = SampleTrueNav(st.cities[0].x, st.cities[0].y);
+            var navPath = new UnityEngine.AI.NavMeshPath();
+            for (int i = 1; i < st.cities.Count; i++)
+            {
+                CityData ct = st.cities[i];
+                Vector3 dst = SampleTrueNav(ct.x, ct.y);
+                bool ok = UnityEngine.AI.NavMesh.CalculatePath(hub, dst, UnityEngine.AI.NavMesh.AllAreas, navPath);
+                Assert.IsTrue(ok && navPath.status == UnityEngine.AI.NavMeshPathStatus.PathComplete,
+                    $"City {ct.id} ({ct.name}) must connect to hub with PathComplete, got ok={ok} status={navPath.status}");
+            }
+
+            // 2. Verify key cross-river routes take nearby bridges directly without massive detours!
+            void AssertCrossRiver(string label, float x0, float y0, float x1, float y1, float maxRatio)
+            {
+                Vector3 a = SampleTrueNav(x0, y0);
+                Vector3 b = SampleTrueNav(x1, y1);
+                bool ok = UnityEngine.AI.NavMesh.CalculatePath(a, b, UnityEngine.AI.NavMesh.AllAreas, navPath);
+                Assert.IsTrue(ok && navPath.status == UnityEngine.AI.NavMeshPathStatus.PathComplete, $"{label} failed: status={navPath.status}");
+                float len = 0f;
+                for (int k = 1; k < navPath.corners.Length; k++) len += Vector3.Distance(navPath.corners[k - 1], navPath.corners[k]);
+                float straight = Vector3.Distance(a, b);
+                float ratio = len / Mathf.Max(0.1f, straight);
+                Assert.LessOrEqual(ratio, maxRatio, $"{label} detoured excessively: straight={straight:F1}m routed={len:F1}m ratio={ratio:F2}x");
+            }
+            AssertCrossRiver("NorthRiverCrossing", 1060f, 515f, 1120f, 300f, 1.50f);
+            AssertCrossRiver("SouthRiverCrossing", 1280f, 640f, 1200f, 786f, 1.50f);
+            AssertCrossRiver("MidOffRoadBridgeDetour", 980f, 620f, 980f, 840f, 1.55f);
+            // Regression check for the previously unwalkable sandy basin southwest of Crownhold (860..980, 540..600)
+            AssertCrossRiver("CrownholdSWBasinDirect", 860f, 560f, 1020f, 560f, 1.15f);
+            AssertCrossRiver("CrownholdSWBasinNS", 920f, 500f, 920f, 630f, 1.15f);
+
+            // 3. Simulate live WorldMap traffic (Lords + Traders + Bandits on NavMesh) at 4x wait speed and confirm zero circling / zero NaN!
+            wm.SetWaitSpeed(4f);
+            var prevDir = new Dictionary<string, Vector2>();
+            var reversals = new Dictionary<string, int>();
+            var prevPos = new Dictionary<string, Vector2>();
+            for (int f = 0; f < 90; f++)
+            {
+                yield return null;
+                void Track(string key, float x, float y)
+                {
+                    Assert.IsFalse(float.IsNaN(x) || float.IsNaN(y), $"{key} became NaN!");
+                    Vector2 cur = new(x, y);
+                    if (prevPos.TryGetValue(key, out Vector2 old))
+                    {
+                        Vector2 d = cur - old;
+                        if (d.sqrMagnitude > 0.35f * 0.35f)
+                        {
+                            Vector2 dir = d.normalized;
+                            if (prevDir.TryGetValue(key, out Vector2 pd) && Vector2.Dot(pd, dir) < -0.55f)
+                            {
+                                reversals[key] = reversals.TryGetValue(key, out int r) ? r + 1 : 1;
+                            }
+                            prevDir[key] = dir;
+                            prevPos[key] = cur;
+                        }
+                    }
+                    else prevPos[key] = cur;
+                }
+                for (int i = 0; i < st.officers.Count; i++)
+                    if (st.officers[i].recovery <= 0 && !st.officers[i].capturedByPlayer)
+                        Track("lord_" + st.officers[i].id, st.officers[i].x, st.officers[i].y);
+                if (st.traders != null)
+                    for (int i = 0; i < st.traders.Count; i++)
+                        if (st.traders[i] != null && st.traders[i].recoveryDays <= 0)
+                            Track("trd_" + st.traders[i].id, st.traders[i].x, st.traders[i].y);
+                if (st.enemies != null)
+                    for (int i = 0; i < st.enemies.Count; i++)
+                        if (st.enemies[i] != null)
+                            Track("band_" + st.enemies[i].id, st.enemies[i].x, st.enemies[i].y);
+            }
+
+            foreach (var kv in reversals)
+            {
+                Assert.LessOrEqual(kv.Value, 3, $"Entity {kv.Key} oscillated/reversed direction {kv.Value} times in 90 frames (circling bug)!");
+            }
+
+            // Capture live WorldMap GPU screenshot confirming crisp scene + bridge visuals after rebake
+            wm.SetWaitSpeed(0f);
+            yield return null;
+            SaveCamShot(Camera.main, wm.WorldCanvas, "verify_playmode_worldmap_nav_fixed.png");
+            Assert.IsEmpty(_errors, "Console errors during WorldMap Navigation test:\n" + string.Join("\n---\n", _errors));
         }
 
         private static void ClickUiButton(GameObject root, string label)

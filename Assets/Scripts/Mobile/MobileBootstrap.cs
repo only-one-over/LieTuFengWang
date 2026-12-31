@@ -54,14 +54,6 @@ namespace RiverMarch.Mobile
                 }
             }
 
-            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
-            {
-                if (Mathf.Approximately(urp.renderScale, 1.0f))
-                {
-                    urp.renderScale = 0.99f;
-                }
-            }
-
             var volumes = Object.FindObjectsByType<Volume>();
             for (int i = 0; i < volumes.Length; i++)
             {

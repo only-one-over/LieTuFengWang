@@ -130,3 +130,20 @@ Thumbs.db
 /Assets/Resources/WorldMap.meta
 /Assets/Resources/WorldMeadow/
 /Assets/Resources/WorldMeadow.meta
+
+# Android build cache, temporary test outputs, and third-party derived packs
+/.utmp/
+/editmode*_results.xml
+/Tools/extract_raw_report.json
+/Assets/Art/Animations/KevinIglesias/
+/Assets/Art/Animations/KevinIglesias.meta
+/Assets/Prefabs/CityBuildings/
+/Assets/Prefabs/CityBuildings.meta
+/Assets/Prefabs/NormalizedWeapons/
+/Assets/Prefabs/NormalizedWeapons.meta
+/Assets/Prefabs/Architecture/
+/Assets/Prefabs/Architecture.meta
+/Assets/Resources/City/
+/Assets/Resources/City.meta
+/Assets/Resources/CitySiegeEngines/
+/Assets/Resources/CitySiegeEngines.meta

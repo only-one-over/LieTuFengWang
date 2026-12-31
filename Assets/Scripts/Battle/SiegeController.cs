@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RiverMarch.City;
 using RiverMarch.Combat;
 using UnityEngine;
 
@@ -85,12 +86,18 @@ namespace RiverMarch.Battle
 
         public event Action<string> OnGateBreached;
         public event Action OnKeepCaptured;
+        public event Action<CityCaptureOutcome> OnCityCaptured;
+
+        public CitySiegeRuntime CitySiege { get; private set; }
 
         private readonly Transform _portcullis;
         private readonly Vector3 _portcullisClosedPos;
         private readonly List<Material> _ownedMats = new();
+        private readonly List<Vector3> _attackerPosScratch = new(64);
+        private readonly List<int> _attackerIndexScratch = new(64);
         private bool _breachNotified;
         private bool _wonNotified;
+        private Action<CityCaptureOutcome> _cityCapturedRelay;
 
         public SiegeController(Transform envRoot, Transform portcullis, int wallBonus = 0)
         {
@@ -109,8 +116,22 @@ namespace RiverMarch.Battle
             BuildRingVisual(envRoot, Keep);
         }
 
+        public void AttachCitySiege(CitySiegeRuntime runtime)
+        {
+            if (CitySiege != null && _cityCapturedRelay != null)
+                CitySiege.OnCityCaptured -= _cityCapturedRelay;
+            CitySiege = runtime;
+            if (CitySiege != null)
+            {
+                _cityCapturedRelay ??= outcome => OnCityCaptured?.Invoke(outcome);
+                CitySiege.OnCityCaptured += _cityCapturedRelay;
+            }
+        }
+
         public void Dispose()
         {
+            if (CitySiege != null && _cityCapturedRelay != null)
+                CitySiege.OnCityCaptured -= _cityCapturedRelay;
             for (int i = 0; i < _ownedMats.Count; i++)
             {
                 if (_ownedMats[i] != null) UnityEngine.Object.Destroy(_ownedMats[i]);
@@ -238,8 +259,76 @@ namespace RiverMarch.Battle
             return new Vector3(clamped, 0f, 7.5f);
         }
 
+        /// <summary>
+        /// Zero-GC city siege tick: drives screen-capped defender reinforcements from intact
+        /// Barracks/Stable/HQ anchors and defense tower targeting (enforcing blindRadius & attackRange).
+        /// Callers receive target soldier indices in outTargets so they can apply damage cleanly.
+        /// </summary>
+        public int TickCitySiege(
+            List<BattleSoldier> live,
+            float dt,
+            List<TowerShotEvent> outShots,
+            List<BattleSoldier> outShotTargets,
+            out ReinforcementSpawnEvent spawnEvt,
+            out bool hasSpawn)
+        {
+            spawnEvt = default;
+            hasSpawn = false;
+            outShots?.Clear();
+            outShotTargets?.Clear();
+            if (CitySiege == null || CitySiege.Outcome != CityCaptureOutcome.None) return 0;
+
+            _attackerPosScratch.Clear();
+            _attackerIndexScratch.Clear();
+            int aliveDefenders = 0;
+            for (int i = 0; i < live.Count; i++)
+            {
+                BattleSoldier s = live[i];
+                if (s == null || !s.IsAlive) continue;
+                if (s.IsAlly)
+                {
+                    _attackerPosScratch.Add(s.transform.position);
+                    _attackerIndexScratch.Add(i);
+                }
+                else
+                {
+                    aliveDefenders++;
+                }
+            }
+
+            hasSpawn = CitySiege.TrySpawnReinforcement(dt, aliveDefenders, out spawnEvt);
+
+            int fired = CitySiege.TickDefenseTowers(dt, _attackerPosScratch, outShots);
+            if (outShots != null && outShotTargets != null)
+            {
+                for (int i = 0; i < outShots.Count; i++)
+                {
+                    int localIdx = outShots[i].TargetIndex;
+                    int soldierIdx = (localIdx >= 0 && localIdx < _attackerIndexScratch.Count) ? _attackerIndexScratch[localIdx] : -1;
+                    outShotTargets.Add(soldierIdx >= 0 && soldierIdx < live.Count ? live[soldierIdx] : null);
+                }
+            }
+            return fired;
+        }
+
         public string BuildStatusText()
         {
+            if (CitySiege != null)
+            {
+                if (CitySiege.Outcome == CityCaptureOutcome.Surrender)
+                    return "夺城 · 守军开城纳降（城建100%完好）";
+                if (CitySiege.Outcome == CityCaptureOutcome.DirectAssault)
+                    return "夺城 · 强攻破城（废墟待修）";
+                string suffix = $"  |  守军池 {CitySiege.Layout.Summary.garrisonPool} · 兵营 {CitySiege.IntactSpawnerCount} · 塔防 {CitySiege.ActiveTowerCount}";
+                if (!IsBreached)
+                {
+                    CaptureStandard obj = ActiveObjective;
+                    return $"攻城 · 先取【{obj.Name}】 {Mathf.RoundToInt(obj.Progress * 100f)}%{suffix}";
+                }
+                if (!IsOpen)
+                    return $"攻城 · {BreachedCamp.Name}已克！吊闸升起 {Mathf.RoundToInt(Lift * 100f)}%{suffix}";
+                return $"攻城 · 夺取【府旗】 {Mathf.RoundToInt(Keep.Progress * 100f)}% (我 {Keep.Friendly}:{Keep.Guards}){suffix}";
+            }
             if (!IsBreached)
             {
                 CaptureStandard obj = ActiveObjective;

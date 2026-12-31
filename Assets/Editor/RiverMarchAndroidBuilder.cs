@@ -2,9 +2,11 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Android;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RiverMarch.Editor
 {
@@ -14,9 +16,93 @@ namespace RiverMarch.Editor
     /// </summary>
     public static class RiverMarchAndroidBuilder
     {
+        private const string DefaultProductName = "裂土封王";
         private const string DefaultPackageId = "com.rivermarch.game";
-        private const string DefaultApkPath = "Builds/RiverMarch_Android.apk";
-        private const string DevApkPath = "Builds/RiverMarch_Android_Dev.apk";
+        private const string DefaultApkPath = "Builds/裂土封王.apk";
+        private const string DevApkPath = "Builds/裂土封王_Dev.apk";
+        private const string AppIconAssetPath = "Assets/Art/Icons/AppIcon_LieTuFengWang.png";
+
+        [MenuItem("RiverMarch/Build/Apply Android Icon & Performance Settings")]
+        public static void ApplyAndroidBuildSettings()
+        {
+            if (PlayerSettings.productName != DefaultProductName)
+            {
+                PlayerSettings.productName = DefaultProductName;
+            }
+            string currentId = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
+            if (string.IsNullOrEmpty(currentId) || currentId == "com.UnityTechnologies.URPBlank")
+            {
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, DefaultPackageId);
+            }
+
+            // CPU / GPU scheduling & modern Vulkan/Swappy configuration
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetMobileMTRendering(NamedBuildTarget.Android, true);
+            PlayerSettings.graphicsJobs = true;
+            PlayerSettings.graphicsJobMode = GraphicsJobMode.Native;
+            PlayerSettings.meshDeformation = MeshDeformation.GPU;
+            PlayerSettings.Android.optimizedFramePacing = true;
+            PlayerSettings.vulkanEnablePreTransform = true;
+            PlayerSettings.vulkanEnableLateAcquireNextImage = true;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[]
+            {
+                GraphicsDeviceType.Vulkan,
+                GraphicsDeviceType.OpenGLES3
+            });
+
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            EditorUserBuildSettings.buildAppBundle = false;
+
+            ApplyAppIcon();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[RiverMarchBuild] Applied Android App Icon + CPU/GPU scheduling settings (GraphicsJobs=Native, Vulkan PreTransform, Swappy=ON).");
+        }
+
+        private static void ApplyAppIcon()
+        {
+            if (!File.Exists(Path.GetFullPath(AppIconAssetPath)))
+            {
+                Debug.LogWarning($"[RiverMarchBuild] App icon asset missing: {AppIconAssetPath}");
+                return;
+            }
+
+            AssetDatabase.ImportAsset(AppIconAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetImporter.GetAtPath(AppIconAssetPath) is TextureImporter ti)
+            {
+                bool dirty = false;
+                if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
+                if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
+                if (ti.maxTextureSize != 1024) { ti.maxTextureSize = 1024; dirty = true; }
+                if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
+                if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+                if (dirty) ti.SaveAndReimport();
+            }
+
+            Texture2D iconTex = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconAssetPath);
+            if (iconTex == null) return;
+
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { iconTex }, IconKind.Any);
+
+            PlatformIcon[] adaptiveIcons = PlayerSettings.GetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive);
+            if (adaptiveIcons != null && adaptiveIcons.Length > 0)
+            {
+                for (int i = 0; i < adaptiveIcons.Length; i++)
+                {
+                    int layers = Mathf.Max(3, adaptiveIcons[i].maxLayerCount);
+                    var texs = new Texture2D[layers];
+                    texs[0] = iconTex;
+                    texs[1] = iconTex;
+                    adaptiveIcons[i].SetTextures(texs);
+                }
+                PlayerSettings.SetPlatformIcons(NamedBuildTarget.Android, AndroidPlatformIconKind.Adaptive, adaptiveIcons);
+            }
+        }
 
         [MenuItem("RiverMarch/Build/Android APK")]
         public static void BuildApk()
@@ -49,21 +135,8 @@ namespace RiverMarch.Editor
                 Directory.CreateDirectory(outputDir);
             }
 
-            // Ensure sane Android player settings (replace Unity template defaults only).
-            string currentId = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
-            if (string.IsNullOrEmpty(currentId) || currentId == "com.UnityTechnologies.URPBlank")
-            {
-                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, DefaultPackageId);
-            }
-
-            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-            PlayerSettings.allowedAutorotateToPortrait = false;
-            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
-            PlayerSettings.allowedAutorotateToLandscapeRight = true;
-            EditorUserBuildSettings.buildAppBundle = false;
+            // Ensure sane Android player settings, App Icon, and CPU/GPU scheduling flags.
+            ApplyAndroidBuildSettings();
 
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             {

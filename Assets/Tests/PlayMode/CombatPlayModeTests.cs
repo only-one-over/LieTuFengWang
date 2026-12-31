@@ -2,7 +2,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
+using RiverMarch.Audio;
 using RiverMarch.Battle;
+using RiverMarch.Campaign;
 using RiverMarch.Combat;
 using RiverMarch.Mobile;
 using UnityEngine;
@@ -14,6 +16,8 @@ namespace RiverMarch.Tests
     public sealed class CombatPlayModeTests
     {
         private readonly List<string> _errors = new();
+        private GameAudioManager _audio;
+        private bool _wasMuted;
 
         [SetUp]
         public void SetUp()
@@ -26,9 +30,18 @@ namespace RiverMarch.Tests
         [TearDown]
         public void TearDown()
         {
+            if (_audio != null) _audio.SetMuted(_wasMuted);
             Application.logMessageReceived -= OnLog;
             Time.timeScale = 1f;
             Time.fixedDeltaTime = 0.02f;
+        }
+
+        private void PrepareAudio(GameAudioManager manager)
+        {
+            // Muted playback returns before the voice-limit counter is updated.
+            _audio = manager;
+            _wasMuted = manager.IsMuted;
+            manager.SetMuted(false);
         }
 
         private void OnLog(string condition, string stackTrace, LogType type)
@@ -77,6 +90,17 @@ namespace RiverMarch.Tests
 
             HeroCombatController hero = slice.Hero;
             MobileTouchHUD hud = slice.Hud;
+            var custom = hero.GetComponentInChildren<ModularHeroAppearance>();
+            if (custom)
+            {
+                Assert.Greater(custom.Current.torsoIndex, 0);
+                Assert.Greater(custom.Current.legIndex, 0);
+                var melee = custom.Current;
+                melee.weaponIndex = 1;
+                melee.shieldIndex = 1;
+                custom.Apply(melee);
+                Assert.AreEqual(ModularHeroAppearance.WeaponClass.OneHandSword, custom.GetWeaponClass());
+            }
 
             int allies = 0, archers = 0, spearmen = 0, infantry = 0, elites = 0;
             BattleSoldier sampleEnemy = null;
@@ -91,7 +115,8 @@ namespace RiverMarch.Tests
                 else if (s.Role == SoldierRole.Infantry)
                 {
                     infantry++;
-                    if (sampleEnemy == null) sampleEnemy = s;
+                    // The first infantryman carries a shield. A successful block does not increment combo.
+                    if (sampleEnemy == null && !s.IsElite && s.ShieldTier == 0) sampleEnemy = s;
                 }
             }
 
@@ -100,11 +125,17 @@ namespace RiverMarch.Tests
             Assert.GreaterOrEqual(spearmen, 6, "Expected at least 6 Wei spearmen on wave 1.");
             Assert.GreaterOrEqual(infantry, 14, "Expected at least 14 Wei infantry on wave 1.");
             Assert.GreaterOrEqual(elites, 4, "Expected elite plumed/bannered squad leaders.");
-            Assert.IsNotNull(slice.ActiveBoss, "Expected named Wei Boss commander on wave 1.");
-            Assert.IsTrue(slice.ActiveBoss.IsAlive, "Boss should spawn alive.");
-            Assert.AreEqual("李典", slice.ActiveBoss.DisplayName, "Wave 1 boss should be 李典.");
+            Assert.IsNotNull(slice.ActiveBoss, "Expected named enemy commander on wave 1.");
+            Assert.IsTrue(slice.ActiveBoss.IsAlive, "Enemy commander should spawn alive.");
+            Assert.AreEqual("李典", slice.ActiveBoss.DisplayName, "Wave 1 commander should be 李典.");
+            Assert.IsFalse(slice.ActiveBoss.IsBoss, "Enemy commander must NOT use arcade Boss role.");
+            Assert.IsFalse(hud.IsBossBarVisible, "Top-screen Boss HP bar must stay hidden.");
+            Assert.LessOrEqual(slice.ActiveBoss.MaxHp, 260f, "Commander HP should be realistic hero-tier, not Boss sponge.");
+            Assert.AreEqual(1.0f, slice.ActiveBoss.transform.localScale.x, 0.08f, "Commander must use normal human scale.");
 
-            // Verify BAT switching works seamlessly alongside close-up SkinnedMeshRenderers
+            // The default wave can be entirely Humanoid. Use the dedicated generic reinforcements
+            // to test actual BAT switching alongside the original close-up skinned soldiers.
+            slice.SpawnExtraCrowd(4);
             slice.Crowd.SetBatSwitchDistance(14f);
             yield return null;
             yield return null;
@@ -126,7 +157,7 @@ namespace RiverMarch.Tests
             Assert.AreEqual(ArmyOrder.Charge, slice.CurrentOrder, "Army order should update to Charge.");
 
             // 3. Move hero right in front of an enemy infantry and test melee combo + hit-stop recovery
-            Assert.IsNotNull(sampleEnemy);
+            Assert.IsNotNull(sampleEnemy, "Expected an unshielded swordsman for the combo test.");
             Vector3 strikePos = sampleEnemy.transform.position + Vector3.back * 1.95f;
             strikePos.y = BattleTerrainHeight.SampleHeight(strikePos.x, strikePos.z);
             hero.ResetForBattle(strikePos, resetKills: true);
@@ -165,10 +196,15 @@ namespace RiverMarch.Tests
             Assert.AreEqual(1f, Time.timeScale, 0.01f, "Hit-stop must cleanly restore Time.timeScale to 1.");
             Assert.AreEqual(0.02f, Time.fixedDeltaTime, 0.002f, "Hit-stop must cleanly restore Time.fixedDeltaTime to 0.02.");
 
-            // 4. Test Perfect Parry (switch to Shen Heng with 0.38s parry window)
+            // The modular loadout binds a single hero. The legacy scene binds three generals.
             string nameBefore = hero.ActiveGeneralName;
             hero.CycleGeneral();
-            Assert.AreNotEqual(nameBefore, hero.ActiveGeneralName, "CycleGeneral should switch active general.");
+            if (custom)
+            {
+                Assert.AreSame(custom, hero.GetComponentInChildren<ModularHeroAppearance>());
+                Assert.AreEqual(0, hero.ActiveGeneralIndex);
+            }
+            else Assert.AreNotEqual(nameBefore, hero.ActiveGeneralName, "CycleGeneral should switch active general.");
             yield return null; // ensure clean frame after screenshot
 
             float hpBeforeParry = hero.Hp01;
@@ -182,9 +218,20 @@ namespace RiverMarch.Tests
             yield return WaitRealtimeFrames(0.25f);
             Assert.AreEqual(1f, Time.timeScale, 0.01f, "Time.timeScale must restore after parry hit-stop.");
 
-            // 5. Switch to Lu Qingheng & fire her 3-arrow piercing golden volley at the Wei Boss!
-            hero.SetGeneral(2, silent: true);
-            Assert.AreEqual(2, hero.ActiveGeneralIndex);
+            // Equip the bow in the same live preview, or switch to the legacy archer.
+            if (custom)
+            {
+                var ranged = custom.Current;
+                ranged.weaponIndex = 19;
+                ranged.shieldIndex = 0;
+                custom.Apply(ranged);
+                Assert.AreEqual(ModularHeroAppearance.WeaponClass.Bow, custom.GetWeaponClass());
+            }
+            else
+            {
+                hero.SetGeneral(2, silent: true);
+                Assert.AreEqual(2, hero.ActiveGeneralIndex);
+            }
             if (slice.ActiveBoss != null && slice.ActiveBoss.IsAlive)
             {
                 Vector3 bp = slice.ActiveBoss.transform.position;
@@ -201,6 +248,7 @@ namespace RiverMarch.Tests
             }
 
             // 6. Test Audio mute toggle
+            PrepareAudio(slice.Audio.Manager);
             Assert.IsTrue(slice.Audio.ToggleMute(), "First ToggleMute should mute.");
             Assert.IsFalse(slice.Audio.ToggleMute(), "Second ToggleMute should unmute.");
 
@@ -246,17 +294,128 @@ namespace RiverMarch.Tests
             yield return WaitScaledSeconds(3.2f, 6f);
             CaptureLiveFrame(mainCam, hud, "verify_playmode_bridge_clash.png");
 
-            // 7. Test real Defeat state at 0 HP
+            // 7. Mount & Blade style hero-fallen continuation:
+            // When hero falls while allied troops remain alive, battle continues in overview spectator mode.
+            // Real Defeat triggers only after all remaining allied troops are also eliminated.
             hud.SetSimulatedInput(false, Vector2.zero, false);
             yield return null;
+            int alliesBeforeHeroFall = slice.CountAliveAllies();
+            Assert.Greater(alliesBeforeHeroFall, 0, "Allied troops should still be alive before testing hero-fallen continuation.");
+
             hero.TakeDamage(hero.transform.position + hero.transform.forward * 1.2f, 999f);
             yield return null;
             Assert.IsFalse(hero.IsAlive, "Hero should die when HP drops to 0.");
-            Assert.IsTrue(slice.IsDefeatShown, "BattleVerticalSlice should flag defeat.");
+            Assert.IsFalse(slice.IsDefeatShown, "Battle must CONTINUE when hero falls with allied troops still alive.");
+            Assert.IsTrue(slice.IsHeroFallenSpectating, "Hero-fallen spectator mode should activate.");
+            Assert.IsTrue(slice.Tactical.IsOverviewActive, "Hero death should automatically switch camera to tactical overview.");
+            Assert.AreEqual(OverviewCombatMode.FullAuto, slice.Tactical.CombatMode, "Surviving troops should automatically switch to AI combat on hero fall.");
+            Assert.AreEqual(1.0f, Time.timeScale, 0.02f, "Hero-fallen spectator overview should default to 1x normal speed.");
+            CaptureLiveFrame(mainCam, hud, "verify_playmode_fallen_spectate.png");
+
+            // Eliminate all remaining allies -> real Defeat must now trigger cleanly
+            foreach (BattleSoldier unit in slice.AllSoldiers)
+            {
+                if (unit != null && unit.IsAlly && unit.IsAlive)
+                {
+                    unit.TakeHit(Vector3.back, 9999f, false, 0f, "fall", 0f);
+                }
+            }
+            yield return WaitScaledSeconds(0.35f, 3.0f);
+            Assert.IsTrue(slice.IsDefeatShown, "BattleVerticalSlice should flag defeat once hero and all allies are eliminated.");
             Assert.IsTrue(hud.IsOverlayOpen, "Defeat overlay should be visible.");
 
             Assert.AreEqual(1f, Time.timeScale, 0.01f, "Time.timeScale must be 1 on defeat.");
             Assert.IsEmpty(_errors, "Console errors/exceptions occurred during Play Mode test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator Overview_AutoBattleThreeStates_And_SpeedMultiplier_WorkCleanly()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("MobileBattleSlice", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            BattleVerticalSlice slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
+            Assert.IsNotNull(slice);
+            HeroCombatController hero = slice.Hero;
+            MobileTouchHUD hud = slice.Hud;
+            TacticalCommandController tactical = slice.Tactical;
+            Assert.IsNotNull(hero);
+            Assert.IsNotNull(hud);
+            Assert.IsNotNull(tactical);
+            if (hero.IsMounted) hero.SetMounted(false, true);
+
+            // Start with all allies Holding so we can verify Manual vs HeroDelegate vs FullAuto transitions clearly
+            tactical.SelectGroup(RiverMarch.Campaign.CommandGroup.All);
+            tactical.IssueOrderToSelected(ArmyOrder.Hold);
+            yield return null;
+
+            // Enter Overview -> State 1: Manual (hero stays stationary, 0.3x tactical slow-motion)
+            tactical.ToggleOverview();
+            Assert.IsTrue(tactical.IsOverviewActive, "Overview must be active.");
+            Assert.AreEqual(OverviewCombatMode.Manual, tactical.CombatMode, "Overview must start in Manual mode.");
+            Assert.AreEqual(0.30f, Time.timeScale, 0.02f, "Manual overview defaults to 0.3x slow-motion.");
+            Assert.IsFalse(hero.AiControlled, "Hero must NOT be AI controlled in Manual mode.");
+
+            Vector3 heroPosManual0 = hero.transform.position;
+            yield return WaitRealtimeFrames(0.25f);
+            float manualDrift = Vector3.Distance(heroPosManual0, hero.transform.position);
+            Assert.Less(manualDrift, 0.15f, $"Hero must stand still in Manual overview mode (drifted {manualDrift:F2}m).");
+
+            // Cycle to State 2: HeroDelegate (Hero AI moves/fights, soldiers remain under player's Hold order, speed bumps to 1x)
+            tactical.CycleOverviewCombatMode();
+            Assert.AreEqual(OverviewCombatMode.HeroDelegate, tactical.CombatMode, "Cycle 1 must enter HeroDelegate.");
+            Assert.IsTrue(hero.AiControlled, "Hero must be AI controlled in HeroDelegate.");
+            Assert.AreEqual(1.0f, Time.timeScale, 0.02f, "Switching to HeroDelegate from 0.3x should bump speed to 1x.");
+            CaptureLiveFrame(Camera.main, hud, "verify_playmode_overview_delegate.png");
+
+            Vector3 heroPosDel0 = hero.transform.position;
+            yield return WaitScaledSeconds(0.55f, 3.0f);
+            float delegateMove = Vector3.Distance(heroPosDel0, hero.transform.position);
+            Assert.Greater(delegateMove, 0.35f, $"Hero AI must move toward combat in HeroDelegate mode (moved {delegateMove:F2}m).");
+            int alliesStillHolding = 0;
+            foreach (BattleSoldier s in slice.AllSoldiers)
+            {
+                if (s != null && s.IsAlly && s.IsAlive && s.CurrentOrder == ArmyOrder.Hold) alliesStillHolding++;
+            }
+            Assert.Greater(alliesStillHolding, 0, "Soldiers must still follow player's Hold order in HeroDelegate mode.");
+
+            // Cycle to State 3: FullAuto (Hero AI + Allied soldiers AI)
+            tactical.CycleOverviewCombatMode();
+            Assert.AreEqual(OverviewCombatMode.FullAuto, tactical.CombatMode, "Cycle 2 must enter FullAuto.");
+            Assert.IsTrue(hero.AiControlled, "Hero must stay AI controlled in FullAuto.");
+            yield return null;
+            int alliesCharging = 0;
+            foreach (BattleSoldier s in slice.AllSoldiers)
+            {
+                if (s != null && s.IsAlly && s.IsAlive && s.CurrentOrder == ArmyOrder.Charge) alliesCharging++;
+            }
+            Assert.Greater(alliesCharging, 0, "Allied soldiers must be taken over by tactical AI in FullAuto mode.");
+
+            // Test Speed Multiplier cycle: 1x -> 2x -> 3x -> 0.3x
+            tactical.CycleOverviewSpeed();
+            Assert.AreEqual(2.0f, Time.timeScale, 0.02f, "Speed button must advance to 2x.");
+            Assert.LessOrEqual(Time.fixedDeltaTime, 0.0205f, "fixedDeltaTime must stay <= 0.02s at 2x to prevent tunneling.");
+            tactical.CycleOverviewSpeed();
+            Assert.AreEqual(3.0f, Time.timeScale, 0.02f, "Speed button must advance to 3x.");
+            Assert.LessOrEqual(Time.fixedDeltaTime, 0.0205f, "fixedDeltaTime must stay <= 0.02s at 3x to prevent tunneling.");
+            CaptureLiveFrame(Camera.main, hud, "verify_playmode_overview_fullauto_3x.png");
+            tactical.CycleOverviewSpeed();
+            Assert.AreEqual(0.30f, Time.timeScale, 0.02f, "Speed button must wrap back to 0.3x.");
+
+            // Cycle Auto-Battle back to Manual (3 -> 1)
+            tactical.CycleOverviewCombatMode();
+            Assert.AreEqual(OverviewCombatMode.Manual, tactical.CombatMode, "Cycle 3 must wrap back to Manual.");
+            Assert.IsFalse(hero.AiControlled, "Hero AI must turn off when returning to Manual.");
+
+            // Exit Overview -> clean restoration
+            tactical.ToggleOverview();
+            Assert.IsFalse(tactical.IsOverviewActive);
+            Assert.AreEqual(1.0f, Time.timeScale, 0.01f, "Exiting overview must restore Time.timeScale to 1.");
+            Assert.AreEqual(0.02f, Time.fixedDeltaTime, 0.001f, "Exiting overview must restore fixedDeltaTime to 0.02s.");
+            Assert.IsFalse(hero.AiControlled, "Exiting overview must disable hero AI.");
+            Assert.IsEmpty(_errors, "Console errors/exceptions occurred during Overview Auto/Speed test:\n" + string.Join("\n---\n", _errors));
         }
 
         [UnityTest]
@@ -270,6 +429,7 @@ namespace RiverMarch.Tests
             BattleVerticalSlice slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
             Assert.IsNotNull(slice);
             var mgr = slice.Audio.Manager;
+            PrepareAudio(mgr);
             Assert.AreEqual(3, mgr.MaxAiConcurrentVoices, "AI SFX concurrency cap must be 3.");
             Assert.AreEqual(10f, mgr.AiMaxHearingDistance, 0.01f, "AI SFX max hearing radius must be 10m.");
             Assert.AreEqual(0.08f, mgr.AiMinIntervalSeconds, 0.001f, "AI SFX min trigger interval must be 0.08s.");
@@ -288,6 +448,196 @@ namespace RiverMarch.Tests
             slice.Hero.TriggerLocalHitStop(0.055f);
             Assert.AreEqual(1f, Time.timeScale, 0.001f, "Local hit-stop must never modify global Time.timeScale.");
             Assert.IsEmpty(_errors, "Console errors/exceptions occurred:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator Overview_Fixes_And_EightFormations_FiveDivisions_Verify()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("MobileBattleSlice", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            BattleVerticalSlice slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
+            Assert.IsNotNull(slice);
+            HeroCombatController hero = slice.Hero;
+            MobileTouchHUD hud = slice.Hud;
+            TacticalCommandController tactical = slice.Tactical;
+            BattleFeedback feedback = slice.Feedback;
+            Assert.IsNotNull(hero);
+            Assert.IsNotNull(hud);
+            Assert.IsNotNull(tactical);
+            Assert.IsNotNull(feedback);
+
+            // 1. Bug 1 check: Hero takes damage right before entering Overview -> entering Overview MUST clear lingering damage text & red hurt vignette!
+            hero.TakeDamage(hero.transform.position + Vector3.forward * 2f, 24f, false, null);
+            yield return null;
+            Assert.Greater(hud.HurtFlashAlpha, 0.01f, "Hurt flash should trigger in normal close-up view.");
+
+            tactical.ToggleOverview();
+            hud.SetOverviewActive(tactical.IsOverviewActive);
+            yield return null;
+            Assert.IsTrue(tactical.IsOverviewActive, "Must enter tactical overview.");
+            Assert.AreEqual(0, feedback.ActiveFloatingLabelCount, "Entering overview must clear close-up floating damage numbers.");
+            Assert.AreEqual(0f, hud.HurtFlashAlpha, 0.001f, "Entering overview must clear red hurt vignette.");
+
+            // Hero taking damage WHILE in Overview must NOT spawn stuck hero damage text or red vignette!
+            hero.TakeDamage(hero.transform.position + Vector3.forward * 2f, 28f, false, null);
+            yield return null;
+            Assert.AreEqual(0, feedback.ActiveFloatingLabelCount, "Hero damage during overview must not stick floating damage text on overview screen.");
+            Assert.AreEqual(0f, hud.HurtFlashAlpha, 0.001f, "Hero damage during overview must not flash red vignette.");
+
+            // Even if a unit spawns a floating damage number during overview, BattleFeedback.LateUpdate must expire it cleanly in unscaled time!
+            feedback.SpawnDamageNumber(hero.transform.position + Vector3.up * 2f, "-15", Color.red, 1.0f);
+            yield return null;
+            Assert.AreEqual(1, feedback.ActiveFloatingLabelCount, "Test floating label should initially be active.");
+            yield return WaitRealtimeFrames(0.95f);
+            Assert.AreEqual(0, feedback.ActiveFloatingLabelCount, "Floating damage label must expire in unscaled time during overview instead of freezing forever!");
+
+            // 2. Bug 2 & 3 check: LookZone must be disabled in Overview, and zoom / pan / draw-mode toggle must work!
+            Assert.IsFalse(hud.IsLookZoneActive, "LookZone must be inactive during Overview so mobile touch pan/pinch is never blocked!");
+            Assert.IsFalse(tactical.OverviewDrawMode, "In-battle overview must default to Pan mode (移镜).");
+
+            float hStart = tactical.OverviewHeight;
+            tactical.ZoomOverview(0.62f);
+            Assert.Less(tactical.OverviewHeight, hStart - 10f, "ZoomOverview(<1) must zoom camera closer.");
+            float hCloser = tactical.OverviewHeight;
+            tactical.ZoomOverview(1.85f);
+            Assert.Greater(tactical.OverviewHeight, hCloser + 15f, "ZoomOverview(>1) must zoom camera higher.");
+
+            Vector3 focusStart = tactical.OverviewFocus;
+            Vector3 camStart = Camera.main.transform.position;
+            tactical.PanOverviewByWorldDelta(16f, -12f);
+            Assert.Greater(Vector3.Distance(focusStart, tactical.OverviewFocus), 18f, "PanOverviewByWorldDelta must shift overview focus.");
+            Assert.Greater(Vector3.Distance(camStart, Camera.main.transform.position), 15f, "Panning must visibly move overview camera.");
+
+            tactical.FocusOverviewOnSelectionOrHero();
+            tactical.ZoomOverview(0.76f);
+            tactical.ToggleOverviewDrawMode();
+            Assert.IsTrue(tactical.OverviewDrawMode, "ToggleOverviewDrawMode must switch to Draw mode (画阵).");
+            tactical.ToggleOverviewDrawMode();
+            Assert.IsFalse(tactical.OverviewDrawMode, "Second toggle must return to Pan mode (移镜).");
+
+            // 3. Feature 4 check: Five-Division Squads & 8 Classical Formations
+            int[] divCounts = tactical.GetDivisionCounts();
+            Assert.Greater(divCounts[0], 0, "All division count must be > 0.");
+            int populatedDivs = 0;
+            for (int d = 1; d < CampaignCatalog.DivisionCount; d++)
+                if (divCounts[d] > 0) populatedDivs++;
+            Assert.GreaterOrEqual(populatedDivs, 2, "AutoAssignDivisions must populate at least 2 divisions.");
+
+            // Apply CraneWing macro formation to All and capture clean Overview HUD screenshot
+            tactical.SelectDivision(SquadDivision.All);
+            tactical.SetFormation(FormationShape.CraneWing);
+            yield return WaitRealtimeFrames(0.18f);
+            int craneUnits = 0;
+            for (int i = 0; i < slice.AllSoldiers.Count; i++)
+            {
+                BattleSoldier s = slice.AllSoldiers[i];
+                if (s != null && s.IsAlive && s.IsAlly && (s.ActiveFormation == FormationShape.CraneWing || s.ActiveFormation == FormationShape.Wedge || s.ActiveFormation == FormationShape.Echelon))
+                    craneUnits++;
+            }
+            Assert.Greater(craneUnits, 0, "CraneWing formation must assign active formations to allied units.");
+            CaptureLiveFrame(Camera.main, hud, "verify_playmode_overview_tactical_hud.png");
+
+            // Select Vanguard specifically & set Circle formation; verify 2x4 Formation Picker UI opens cleanly
+            tactical.SelectDivision(SquadDivision.Vanguard);
+            tactical.SetFormation(FormationShape.Circle);
+            hud.ToggleFormationPicker();
+            yield return null;
+            Assert.IsTrue(hud.IsFormationPickerOpen, "8-formation picker popup must open.");
+            CaptureLiveFrame(Camera.main, hud, "verify_playmode_overview_8formations_picker.png");
+
+            // Open Five-Division Editor popup & reassign Infantry to LeftWing
+            hud.ToggleDivisionEditor();
+            yield return null;
+            Assert.IsFalse(hud.IsFormationPickerOpen, "Opening division editor must close formation picker.");
+            Assert.IsTrue(hud.IsDivisionEditorOpen, "Division editor popup must open.");
+            tactical.ReassignBranchToDivision(Branch.Infantry, SquadDivision.LeftWing);
+            divCounts = tactical.GetDivisionCounts();
+            Assert.Greater(divCounts[(int)SquadDivision.LeftWing], 0, "Reassigning Infantry to LeftWing must populate LeftWing.");
+            CaptureLiveFrame(Camera.main, hud, "verify_playmode_overview_division_editor.png");
+
+            // Restore auto divisions & exit overview cleanly
+            tactical.AutoAssignDivisions();
+            tactical.ToggleOverview();
+            hud.SetOverviewActive(tactical.IsOverviewActive);
+            yield return null;
+            Assert.IsFalse(tactical.IsOverviewActive);
+            Assert.IsFalse(hud.IsFormationPickerOpen, "Exiting overview must close tactical popups.");
+            Assert.IsFalse(hud.IsDivisionEditorOpen, "Exiting overview must close division editor.");
+            Assert.IsTrue(hud.IsLookZoneActive, "Exiting overview must re-enable LookZone for combat.");
+            Assert.IsEmpty(_errors, "Console errors/exceptions occurred during Overview 8-Formation test:\n" + string.Join("\n---\n", _errors));
+        }
+
+        [UnityTest]
+        public IEnumerator MountedAttack_RapidCombo_NeverStacksSlashArcs_Verify()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("MobileBattleSlice", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            BattleVerticalSlice slice = Object.FindAnyObjectByType<BattleVerticalSlice>();
+            Assert.IsNotNull(slice);
+            HeroCombatController hero = slice.Hero;
+            MobileTouchHUD hud = slice.Hud;
+            BattleFeedback fb = slice.Feedback;
+            Assert.IsNotNull(hero);
+            Assert.IsNotNull(hud);
+            Assert.IsNotNull(fb);
+
+            var custom = hero.GetComponentInChildren<ModularHeroAppearance>();
+            if (custom)
+            {
+                var melee = custom.Current;
+                melee.weaponIndex = 1;
+                melee.shieldIndex = 1;
+                custom.Apply(melee);
+            }
+
+            hero.SetMounted(true, silent: true);
+            Assert.IsTrue(hero.IsMounted, "Hero must be mounted for horseback slash test.");
+            hud.SetSimulatedInput(true, new Vector2(0f, 1f), false);
+
+            int maxOwnerArcs = 0;
+            int maxTotalArcs = 0;
+            int slashFrames = 0;
+            bool capturedSlash = false;
+            float elapsed = 0f;
+            float nextTap = 0.05f;
+            float deadline = Time.realtimeSinceStartup + 6f;
+            while (elapsed < 1.8f && Time.realtimeSinceStartup < deadline)
+            {
+                if (elapsed >= nextTap)
+                {
+                    hud.TriggerSimulatedAttack(nextTap > 1.1f ? 0.85f : 0.12f);
+                    nextTap += 0.16f;
+                }
+                yield return null;
+                elapsed += Time.deltaTime;
+
+                int ownerArcs = fb.GetActiveSlashArcCountForOwner(hero);
+                int totalArcs = fb.ActiveSlashArcCount;
+                if (ownerArcs > maxOwnerArcs) maxOwnerArcs = ownerArcs;
+                if (totalArcs > maxTotalArcs) maxTotalArcs = totalArcs;
+                if (ownerArcs == 1) slashFrames++;
+
+                Assert.LessOrEqual(ownerArcs, 1, $"Mounted combo must never attach >1 active slash arc to hero at t={elapsed:F2}s!");
+                Assert.LessOrEqual(totalArcs, 1, $"Mounted combo must never stack overlapping slash arcs on horseback at t={elapsed:F2}s!");
+
+                if (!capturedSlash && ownerArcs == 1 && elapsed > 0.45f)
+                {
+                    CaptureLiveFrame(Camera.main, hud, "verify_playmode_mounted_slash.png");
+                    capturedSlash = true;
+                }
+            }
+
+            hud.SetSimulatedInput(false, Vector2.zero, false);
+            Assert.Greater(slashFrames, 0, "Mounted melee swings must visibly spawn slash arcs.");
+            Assert.AreEqual(1, maxOwnerArcs, "At least one mounted slash arc must actually spawn during horseback combo.");
+            Assert.AreEqual(1, maxTotalArcs, "Mounted rapid combo must never stack multiple slash arcs simultaneously.");
+            Assert.IsEmpty(_errors, "Console errors occurred during mounted slash test:\n" + string.Join("\n---\n", _errors));
         }
 
         private static IEnumerator WaitScaledSeconds(float scaledDuration, float maxRealtime)

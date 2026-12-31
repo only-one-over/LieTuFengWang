@@ -37,6 +37,22 @@
     "tent_canvas": {
       "id": "dirty_carpet",
       "res": "1k"
+    },
+    "forged_steel": {
+      "id": "metal_plate_02",
+      "res": "1k"
+    },
+    "brushed_iron": {
+      "id": "metal_plate",
+      "res": "1k"
+    },
+    "worn_leather": {
+      "id": "brown_leather",
+      "res": "1k"
+    },
+    "woven_linen": {
+      "id": "fabric_pattern_07",
+      "res": "1k"
     }
   }
 }
