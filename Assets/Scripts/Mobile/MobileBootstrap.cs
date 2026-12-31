@@ -6,6 +6,7 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace RiverMarch.Mobile
 {
@@ -44,13 +45,23 @@ namespace RiverMarch.Mobile
         {
             if (!Application.isMobilePlatform) return;
 
-            var cam = Camera.main;
-            if (cam != null && cam.TryGetComponent<UniversalAdditionalCameraData>(out var urpCam))
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp &&
+                Mathf.Approximately(urp.renderScale, 1.0f))
             {
-                if (urpCam.antialiasing == AntialiasingMode.TemporalAntiAliasing)
+                urp.renderScale = 0.99f;
+            }
+
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.rect = new Rect(0f, 0f, 1f, 1f);
+                if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var urpCam))
                 {
-                    urpCam.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-                    urpCam.antialiasingQuality = AntialiasingQuality.High;
+                    if (urpCam.antialiasing == AntialiasingMode.TemporalAntiAliasing)
+                    {
+                        urpCam.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                        urpCam.antialiasingQuality = AntialiasingQuality.High;
+                    }
                 }
             }
 
@@ -144,6 +155,36 @@ namespace RiverMarch.Mobile
             ApplyIfChanged(force: false);
         }
 
+        /// <summary>
+        /// Computes sanitized normalized [0..1] safe-area anchors.
+        /// Guards against stale/transposed OS safe-area rects during portrait-to-landscape transitions
+        /// (e.g. HyperOS/MIUI reporting 1200x2670 safeArea after Screen flips to 2670x1200).
+        /// </summary>
+        public static void ComputeSafeAnchors(int screenWidth, int screenHeight, Rect safeArea, out Vector2 anchorMin, out Vector2 anchorMax)
+        {
+            if (screenWidth <= 0 || screenHeight <= 0 || safeArea.width <= 0f || safeArea.height <= 0f)
+            {
+                anchorMin = Vector2.zero;
+                anchorMax = Vector2.one;
+                return;
+            }
+
+            bool exceedsScreen = safeArea.x < -2f || safeArea.y < -2f ||
+                                 (safeArea.x + safeArea.width) > screenWidth + 2f ||
+                                 (safeArea.y + safeArea.height) > screenHeight + 2f;
+            bool implausiblyNarrow = safeArea.width < screenWidth * 0.65f || safeArea.height < screenHeight * 0.65f;
+
+            if (exceedsScreen || implausiblyNarrow)
+            {
+                anchorMin = Vector2.zero;
+                anchorMax = Vector2.one;
+                return;
+            }
+
+            anchorMin = new Vector2(Mathf.Clamp01(safeArea.x / screenWidth), Mathf.Clamp01(safeArea.y / screenHeight));
+            anchorMax = new Vector2(Mathf.Clamp01((safeArea.x + safeArea.width) / screenWidth), Mathf.Clamp01((safeArea.y + safeArea.height) / screenHeight));
+        }
+
         private void ApplyIfChanged(bool force)
         {
             if (_rt == null) return;
@@ -155,26 +196,79 @@ namespace RiverMarch.Mobile
             if (!force && w == _lastWidth && h == _lastHeight && sa == _lastSafeArea && ori == _lastOrientation)
                 return;
 
+            bool resolutionOrOrientationChanged = w != _lastWidth || h != _lastHeight || ori != _lastOrientation;
             _lastWidth = w;
             _lastHeight = h;
             _lastSafeArea = sa;
             _lastOrientation = ori;
 
-            if (w > 0 && h > 0 && sa.width > 0 && sa.height > 0)
-            {
-                Vector2 min = new(Mathf.Clamp01(sa.x / w), Mathf.Clamp01(sa.y / h));
-                Vector2 max = new(Mathf.Clamp01((sa.x + sa.width) / w), Mathf.Clamp01((sa.y + sa.height) / h));
-                _rt.anchorMin = min;
-                _rt.anchorMax = max;
-            }
-            else
-            {
-                _rt.anchorMin = Vector2.zero;
-                _rt.anchorMax = Vector2.one;
-            }
-
+            ComputeSafeAnchors(w, h, sa, out Vector2 min, out Vector2 max);
+            _rt.anchorMin = min;
+            _rt.anchorMax = max;
             _rt.offsetMin = Vector2.zero;
             _rt.offsetMax = Vector2.zero;
+
+            if (resolutionOrOrientationChanged)
+            {
+                var cam = Camera.main;
+                if (cam != null && cam.rect != new Rect(0f, 0f, 1f, 1f))
+                {
+                    cam.rect = new Rect(0f, 0f, 1f, 1f);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Dynamically adapts CanvasScaler.matchWidthOrHeight to the device aspect ratio:
+    /// - Wide phones (aspect >= 16:9, e.g. 20:9 Xiaomi 14 / 21:9): match height (1.0) so vertical layout never overflows.
+    /// - Narrower screens (tablets 4:3, foldables, or portrait): match width (0.0) so horizontal panels never clip.
+    /// Zero allocation in steady state.
+    /// </summary>
+    [RequireComponent(typeof(CanvasScaler))]
+    public sealed class AdaptiveCanvasScaler : MonoBehaviour
+    {
+        private CanvasScaler _scaler;
+        private int _lastWidth;
+        private int _lastHeight;
+
+        public static float ComputeMatchWidthOrHeight(int screenWidth, int screenHeight, Vector2 referenceResolution)
+        {
+            if (screenWidth <= 0 || screenHeight <= 0 || referenceResolution.x <= 0f || referenceResolution.y <= 0f)
+                return 0.5f;
+
+            float refAspect = referenceResolution.x / referenceResolution.y;
+            float screenAspect = (float)screenWidth / screenHeight;
+            return screenAspect >= refAspect - 0.001f ? 1f : 0f;
+        }
+
+        private void Awake()
+        {
+            _scaler = GetComponent<CanvasScaler>();
+            ApplyIfChanged(force: true);
+        }
+
+        private void OnEnable()
+        {
+            ApplyIfChanged(force: true);
+        }
+
+        private void Update()
+        {
+            ApplyIfChanged(force: false);
+        }
+
+        private void ApplyIfChanged(bool force)
+        {
+            if (_scaler == null) return;
+            int w = Screen.width;
+            int h = Screen.height;
+            if (!force && w == _lastWidth && h == _lastHeight) return;
+
+            _lastWidth = w;
+            _lastHeight = h;
+            _scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            _scaler.matchWidthOrHeight = ComputeMatchWidthOrHeight(w, h, _scaler.referenceResolution);
         }
     }
 }

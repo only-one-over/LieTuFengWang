@@ -117,6 +117,10 @@ namespace RiverMarch.Mobile
 
             Application.targetFrameRate = targetFps;
             var camera = Camera.main;
+            if (camera)
+            {
+                camera.rect = new Rect(0f, 0f, 1f, 1f);
+            }
             if (camera && camera.TryGetComponent<UniversalAdditionalCameraData>(out var data))
             {
                 data.renderPostProcessing = true;
@@ -144,7 +148,7 @@ namespace RiverMarch.Mobile
 
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
-                urp.renderScale = renderScale;
+                urp.renderScale = ResolveMobileSafeRenderScale(renderScale, Application.isMobilePlatform);
                 urp.shadowDistance = shadowDist;
                 urp.shadowDepthBias = RiverMarch.City.CityLightingPreset.ShadowDepthBias;
                 urp.shadowNormalBias = RiverMarch.City.CityLightingPreset.ShadowNormalBias;
@@ -164,6 +168,17 @@ namespace RiverMarch.Mobile
             ApplyVolumeTierOverrides(tier);
 
             OnTierChanged?.Invoke(tier);
+        }
+
+        /// <summary>
+        /// Keeps mobile URP renderScale at 0.99 when 1.0 is requested so Unity 6 RenderGraph
+        /// always allocates an intermediate color target and avoids Adreno Vulkan half-screen viewport bugs.
+        /// </summary>
+        public static float ResolveMobileSafeRenderScale(float requestedScale, bool isMobilePlatform)
+        {
+            if (isMobilePlatform && Mathf.Approximately(requestedScale, 1.0f))
+                return 0.99f;
+            return requestedScale;
         }
 
         private static void ApplyRendererFeatureQuality(UniversalRenderPipelineAsset urp, MobileQualityTier tier)

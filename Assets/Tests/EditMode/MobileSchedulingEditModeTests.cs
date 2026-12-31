@@ -19,8 +19,9 @@ namespace RiverMarch.Tests.EditMode
             Assert.AreEqual(GraphicsJobMode.Native, PlayerSettings.graphicsJobMode, "GraphicsJobMode must be Native.");
             Assert.AreEqual(MeshDeformation.GPU, PlayerSettings.meshDeformation, "GPU Mesh Deformation / Skinning must be enabled.");
             Assert.IsTrue(PlayerSettings.Android.optimizedFramePacing, "Android Swappy (Optimized Frame Pacing) must be enabled.");
-            Assert.IsTrue(PlayerSettings.vulkanEnablePreTransform, "Vulkan Pre-Transform must be enabled to eliminate landscape rotation blit.");
-            Assert.IsTrue(PlayerSettings.vulkanEnableLateAcquireNextImage, "Vulkan Late Acquire Next Image must be enabled.");
+            Assert.IsFalse(PlayerSettings.vulkanEnablePreTransform, "Vulkan Pre-Transform must stay disabled to prevent Adreno portrait-to-landscape half-screen clipping.");
+            Assert.IsFalse(PlayerSettings.vulkanEnableLateAcquireNextImage, "Vulkan Late Acquire Next Image must stay disabled for cross-GPU stability.");
+            Assert.IsTrue(PlayerSettings.Android.resizeableActivity, "Android resizeableActivity must be enabled to prevent Android 12-16 / HyperOS size-compat half-screen letterboxing.");
 
             GraphicsDeviceType[] apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.Android);
             Assert.IsNotNull(apis);
@@ -44,7 +45,7 @@ namespace RiverMarch.Tests.EditMode
         }
 
         [Test]
-        public void MobileUrpAsset_AndQualityManager_EliminateTbdrWaste_AndSupportHighRefresh()
+        public void MobileUrpAsset_AndQualityManager_StayAdrenoSafe_AndSupportHighRefresh()
         {
             Object mobileUrp = AssetDatabase.LoadAssetAtPath<Object>("Assets/Settings/Mobile_RPAsset.asset");
             Assert.IsNotNull(mobileUrp, "Mobile_RPAsset.asset must load cleanly.");
@@ -53,8 +54,12 @@ namespace RiverMarch.Tests.EditMode
             SerializedProperty storeProp = so.FindProperty("m_StoreActionsOptimization");
             Assert.IsNotNull(scaleProp);
             Assert.IsNotNull(storeProp);
-            Assert.AreEqual(1.0f, scaleProp.floatValue, 0.001f, "Mobile URP default renderScale must be 1.0 (avoid redundant 0.99 upscale blit).");
-            Assert.AreEqual(1, storeProp.intValue, "Mobile URP must use StoreActionsOptimization.Discard (1) to save TBDR GPU bandwidth.");
+            Assert.AreEqual(0.99f, scaleProp.floatValue, 0.001f, "Mobile URP default renderScale must be 0.99 to guarantee Adreno Vulkan full-screen blit.");
+            Assert.AreEqual(0, storeProp.intValue, "Mobile URP must use StoreActionsOptimization.Auto (0) for cross-driver Vulkan safety.");
+
+            Assert.AreEqual(0.99f, QualityManager.ResolveMobileSafeRenderScale(1.0f, true), 0.0001f);
+            Assert.AreEqual(1.0f, QualityManager.ResolveMobileSafeRenderScale(1.0f, false), 0.0001f);
+            Assert.AreEqual(0.88f, QualityManager.ResolveMobileSafeRenderScale(0.88f, true), 0.0001f);
 
             Assert.AreEqual(30, QualityManager.ResolveTargetFps(MobileQualityTier.Low));
             Assert.AreEqual(60, QualityManager.ResolveTargetFps(MobileQualityTier.Medium));
@@ -62,6 +67,33 @@ namespace RiverMarch.Tests.EditMode
             Assert.LessOrEqual(QualityManager.ResolveTargetFps(MobileQualityTier.High), 90);
             Assert.GreaterOrEqual(QualityManager.ResolveTargetFps(MobileQualityTier.Ultra), 60);
             Assert.LessOrEqual(QualityManager.ResolveTargetFps(MobileQualityTier.Ultra), 120);
+        }
+
+        [Test]
+        public void MultiDeviceUiAdaptation_HandlesUltrawideTabletPortrait_AndTransposedSafeArea()
+        {
+            Vector2 refRes = new Vector2(1280f, 720f);
+            // Xiaomi 14 landscape (2670x1200, ~20:9) -> match height (1f)
+            Assert.AreEqual(1f, AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(2670, 1200, refRes), 0.001f);
+            // Standard 16:9 (1920x1080) -> match height (1f)
+            Assert.AreEqual(1f, AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(1920, 1080, refRes), 0.001f);
+            // Tablet 4:3 (1600x1200) -> match width (0f)
+            Assert.AreEqual(0f, AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(1600, 1200, refRes), 0.001f);
+            // Portrait / foldable square (1200x2670, 1800x1800) -> match width (0f)
+            Assert.AreEqual(0f, AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(1200, 2670, refRes), 0.001f);
+            Assert.AreEqual(0f, AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(1800, 1800, refRes), 0.001f);
+
+            // HyperOS/MIUI transposed safeArea bug: landscape Screen (2670x1200) receiving stale portrait safeArea (1200x2670)
+            SafeAreaFitter.ComputeSafeAnchors(2670, 1200, new Rect(0, 0, 1200, 2670), out Vector2 badMin, out Vector2 badMax);
+            Assert.AreEqual(Vector2.zero, badMin, "Transposed safeArea must fall back to full screen min.");
+            Assert.AreEqual(Vector2.one, badMax, "Transposed safeArea must fall back to full screen max.");
+
+            // Valid Xiaomi 14 landscape notch safeArea (e.g. 110px left cutout)
+            SafeAreaFitter.ComputeSafeAnchors(2670, 1200, new Rect(110, 0, 2560, 1200), out Vector2 okMin, out Vector2 okMax);
+            Assert.AreEqual(110f / 2670f, okMin.x, 0.001f);
+            Assert.AreEqual(1f, okMax.x, 0.001f);
+            Assert.AreEqual(0f, okMin.y, 0.001f);
+            Assert.AreEqual(1f, okMax.y, 0.001f);
         }
     }
 }

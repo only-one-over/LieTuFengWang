@@ -140,26 +140,14 @@ namespace RiverMarch.Mobile
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(Screen.width, Screen.height, scaler.referenceResolution);
+            go.AddComponent<AdaptiveCanvasScaler>();
             go.AddComponent<GraphicRaycaster>();
 
             var safeGo = new GameObject("SafeArea");
             safeGo.transform.SetParent(go.transform, false);
             safeRoot = safeGo.AddComponent<RectTransform>();
             safeGo.AddComponent<SafeAreaFitter>();
-            Rect sa = Screen.safeArea;
-            if (Screen.width > 0 && Screen.height > 0 && sa.width > 0 && sa.height > 0)
-            {
-                safeRoot.anchorMin = new Vector2(sa.x / Screen.width, sa.y / Screen.height);
-                safeRoot.anchorMax = new Vector2((sa.x + sa.width) / Screen.width, (sa.y + sa.height) / Screen.height);
-            }
-            else
-            {
-                safeRoot.anchorMin = Vector2.zero;
-                safeRoot.anchorMax = Vector2.one;
-            }
-            safeRoot.offsetMin = Vector2.zero;
-            safeRoot.offsetMax = Vector2.zero;
             return canvas;
         }
 

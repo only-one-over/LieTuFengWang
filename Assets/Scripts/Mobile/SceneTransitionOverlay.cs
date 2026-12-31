@@ -74,7 +74,9 @@ namespace RiverMarch.Mobile
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(Screen.width, Screen.height, scaler.referenceResolution);
+            canvasGo.AddComponent<AdaptiveCanvasScaler>();
 
             canvasGo.AddComponent<GraphicRaycaster>();
             _group = canvasGo.AddComponent<CanvasGroup>();

@@ -35,7 +35,10 @@ namespace RiverMarch.Editor
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, DefaultPackageId);
             }
 
-            // CPU / GPU scheduling & modern Vulkan/Swappy configuration
+            // CPU / GPU scheduling & cross-device Vulkan/Swappy configuration
+            // Keep vulkanEnablePreTransform & vulkanEnableLateAcquireNextImage OFF:
+            // On Snapdragon 8 Gen 3 / Adreno 750 portrait-native screens rotated to landscape,
+            // Unity 6 URP 17 RenderGraph + PreTransform crops the viewport to the physical short edge (half-screen).
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetMobileMTRendering(NamedBuildTarget.Android, true);
@@ -43,8 +46,8 @@ namespace RiverMarch.Editor
             PlayerSettings.graphicsJobMode = GraphicsJobMode.Native;
             PlayerSettings.meshDeformation = MeshDeformation.GPU;
             PlayerSettings.Android.optimizedFramePacing = true;
-            PlayerSettings.vulkanEnablePreTransform = true;
-            PlayerSettings.vulkanEnableLateAcquireNextImage = true;
+            PlayerSettings.vulkanEnablePreTransform = false;
+            PlayerSettings.vulkanEnableLateAcquireNextImage = false;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[]
             {
@@ -57,11 +60,12 @@ namespace RiverMarch.Editor
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.Android.resizeableActivity = true;
             EditorUserBuildSettings.buildAppBundle = false;
 
             ApplyAppIcon();
             AssetDatabase.SaveAssets();
-            Debug.Log("[RiverMarchBuild] Applied Android App Icon + CPU/GPU scheduling settings (GraphicsJobs=Native, Vulkan PreTransform, Swappy=ON).");
+            Debug.Log("[RiverMarchBuild] Applied Android App Icon + cross-device CPU/GPU scheduling settings (GraphicsJobs=Native, Swappy=ON, Vulkan PreTransform=OFF).");
         }
 
         private static void ApplyAppIcon()

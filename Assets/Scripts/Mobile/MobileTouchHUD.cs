@@ -993,7 +993,9 @@ namespace RiverMarch.Mobile
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = AdaptiveCanvasScaler.ComputeMatchWidthOrHeight(Screen.width, Screen.height, scaler.referenceResolution);
+            canvasGo.AddComponent<AdaptiveCanvasScaler>();
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // World-projected combat overlay (floating damage numbers & micro HP bars) behind HUD panels
@@ -1011,18 +1013,11 @@ namespace RiverMarch.Mobile
             _hurtVignette.raycastTarget = false;
             SetOffsets(_hurtVignette.rectTransform, 0f, 0f, 0f, 0f);
 
-            // SafeArea container for notched mobile screens
+            // SafeArea container for notched mobile screens (sanitized by SafeAreaFitter)
             var safeGo = new GameObject("SafeAreaRoot");
             safeGo.transform.SetParent(canvasGo.transform, false);
             var safeRt = safeGo.AddComponent<RectTransform>();
             safeGo.AddComponent<SafeAreaFitter>();
-            Rect sa = Screen.safeArea;
-            float sw = Mathf.Max(1f, Screen.width);
-            float sh = Mathf.Max(1f, Screen.height);
-            safeRt.anchorMin = new Vector2(sa.x / sw, sa.y / sh);
-            safeRt.anchorMax = new Vector2((sa.x + sa.width) / sw, (sa.y + sa.height) / sh);
-            safeRt.offsetMin = Vector2.zero;
-            safeRt.offsetMax = Vector2.zero;
             _safeRt = safeRt;
 
             Font uiFont = LoadCjkFont();
