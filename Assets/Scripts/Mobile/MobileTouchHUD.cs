@@ -25,7 +25,7 @@ namespace RiverMarch.Mobile
     }
 
     /// <summary>
-    /// Crisp Three Kingdoms Mobile Touch HUD (SafeArea aware, dynamic OS CJK font, anti-aliased circular controls):
+    /// Crisp Mobile Touch HUD (SafeArea aware, dynamic OS CJK font, anti-aliased circular controls):
     /// - Top-Left: General Name, HP bar, Stamina bar, Kill count
     /// - Top-Center: Ally vs Enemy live army strength bar + active Army Order
     /// - Top-Right: Live FPS + Switch General (Tab) + Quality Tier (O)

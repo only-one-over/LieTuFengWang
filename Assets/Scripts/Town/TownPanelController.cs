@@ -21,7 +21,7 @@ namespace RiverMarch.Town
     }
 
     /// <summary>
-    /// Full touch-friendly Three Kingdoms city services modal (trade, shipments, barracks,
+    /// Full touch-friendly city services modal (trade, shipments, barracks,
     /// inn, prefectural hall, stable, smithy, and Bannerlord-style equipment/cargo pack).
     /// Shared across WorldMap left city sidebar quick-entry and the unified CityBuilder scene.
     /// </summary>

@@ -118,7 +118,7 @@ namespace RiverMarch.Battle
     }
 
     /// <summary>
-    /// Deterministic analytical Three Kingdoms battlefield topography.
+    /// Deterministic analytical battlefield topography for LieTuFengWang.
     /// Expanded 16x-area (4x linear) scale:
     ///   - Bridge (default MobileBattleSlice): 800x800m (640,000 m^2)
     ///   - Campaign Open / Siege fields      : 1280x1280m (1,638,400 m^2)
@@ -592,7 +592,7 @@ namespace RiverMarch.Battle
             float absX = Mathf.Abs(x);
             float absZ = Mathf.Abs(z);
 
-            // Vast 800x800m Three Kingdoms river-valley plain:
+            // Vast 800x800m river-valley battlefield plain:
             //   - Central bridgehead & forward staging (|x| < 32, |z| < 40) stays clean and flat for infantry & bridge crossing
             //   - Broad cavalry flanking plains & terraced loess foothills (|x| = 36..240m)
             //   - Towering distant mountain ranges around the 400m perimeter (|x|,|z| = 210..400m)

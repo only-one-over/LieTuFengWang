@@ -1,11 +1,11 @@
-# 三国行纪 · Unity 手机版
+# 裂土封王 · Unity 手机版
 
 本仓库负责手机版战场。旧版 E:/game 仅供参考，除非用户明确指定修改。尊重用户的只读边界。改代码前说明问题、原因、改动范围和副作用。先查看已有改动，未跟踪文件也按用户资产保护。
 
 ## 技能
 
 - 轻量协作。单一任务直接执行。跨系统玩法、设计验收或性能对比读 [studio-workflow](.agents/skills/studio-workflow/SKILL.md)。需要 Blender 建模、资产复用或渲染对照时读 [blender-production](.agents/skills/blender-production/SKILL.md)。角色按需选用，默认不派生会话、不创建例行文档。
-- 新增风格化三国资产遵循 [美术规范](.agents/skills/blender-production/references/style.md)。既有写实资产和场景保持现状。离线样件输出到 Artifacts/Studio，不自动发布到 Assets。
+- 新增风格化资产遵循 [美术规范](.agents/skills/blender-production/references/style.md)。既有写实资产和场景保持现状。离线样件输出到 Artifacts/Studio，不自动发布到 Assets。
 
 - 跨模块或不确定时查 [.agents/skills/router/SKILL.md](.agents/skills/router/SKILL.md)。明确任务直接读对应专项，按需加载。
 - 修改游戏内容前读 [rivermarch-unity](.agents/skills/rivermarch-unity/SKILL.md)。通用技能中的引擎版本、包和路径以 ProjectSettings/ProjectVersion.txt、Packages/packages-lock.json 和本仓库实际代码为准。技能存在不代表 MCP 已连接。

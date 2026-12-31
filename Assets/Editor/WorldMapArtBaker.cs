@@ -10,7 +10,7 @@ using UnityEngine.Rendering.Universal;
 namespace RiverMarch.Editor
 {
     /// <summary>
-    /// Bakes all three continent-matched visual textures for 《裂土纪元》:
+    /// Bakes all three continent-matched visual textures for 《裂土封王》:
     /// 1) Assets/Resources/Title/TitleBg.jpg       — 1920x1080 dramatic golden-hour citadel vista from WorldMap.unity
     /// 2) Assets/Resources/WorldMap/MinimapBase.png — 880x720 exact-aspect orthographic render of the 3D diorama
     /// 3) Assets/Resources/WorldMap/StrategicMap2D.jpg — 1600x900 antique parchment cartographic map (2200x1240 aligned)
@@ -201,7 +201,7 @@ namespace RiverMarch.Editor
                 cam.transform.LookAt(target);
 
                 Texture2D raw = RenderToTex(cam, w, h);
-                // Apply subtle moody vignette & left-edge shadow fade so the 裂土纪元 menu looks ultra editorial
+                // Apply subtle moody vignette & left-edge shadow fade so the 裂土封王 menu looks ultra editorial
                 Color32[] pixels = raw.GetPixels32();
                 for (int y = 0; y < h; y++)
                 {

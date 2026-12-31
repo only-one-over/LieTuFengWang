@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace RiverMarch.Title
 {
     /// <summary>
-    /// Minimalist Three Kingdoms title screen backed by the ink-wash mountain valley illustration.
+    /// Minimalist title screen for 《裂土封王》 backed by the river-valley diorama vista.
     /// Presents six focused actions: 新游戏, 继续游戏, 读取存档, 自定义战场 (BattleLab),
     /// 人物编辑 (3D CharacterForge), and 兵种编辑 (3D TroopForge).
     /// </summary>
@@ -179,7 +179,7 @@ namespace RiverMarch.Title
             Image rule = _skin.Img(_safe, "TitleRule", ruleFade, Color.white);
             UiSkin.AnchorRect(rule.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(leftX, 104f), new Vector2(360f, 1.5f));
 
-            // Six minimalist borderless brush-wash menu items (Total War: Three Kingdoms / Ghost of Tsushima style!)
+            // Six minimalist borderless brush-wash menu items
             const float btnW = 308f;
             const float btnH = 44f;
             const float stepY = 51f;

@@ -188,7 +188,7 @@ Shader "RiverMarch/URP_BattlefieldTerrain"
                 float3 nFlatWS = normalize(tWS * nFlatTS.x + bWS * nFlatTS.y + nGeo * nFlatTS.z);
                 float3 nRockWS = SampleTriplanarRockNormalWS(posWS, nGeo, _RockTile);
                 float3 normalWS = normalize(lerp(nFlatWS, nRockWS, saturate(w.b)));
-                // Grounded cinematic Three Kingdoms palette (no neon spring-emerald!)
+                // Grounded cinematic battlefield palette (no neon spring-emerald!)
                 half3 palette = half3(.44,.36,.25) * w.r + half3(.24,.31,.16) * w.g
                               + half3(.34,.33,.31) * w.b + half3(.46,.42,.35) * w.a;
                 // Suppress fine grain under the formation while preserving soil, ruts and exposed rock.

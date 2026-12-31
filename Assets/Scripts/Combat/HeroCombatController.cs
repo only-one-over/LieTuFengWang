@@ -22,7 +22,7 @@ namespace RiverMarch.Combat
     }
 
     /// <summary>
-    /// 3rd-person Three Kingdoms hero combat controller driving real Animator skeletal clips
+    /// 3rd-person hero combat controller driving real Animator skeletal clips
     /// (idle / walk / charge / 4-hit combo right-left-up-down / guard_up / hit_right / fall):
     /// - Distinct stats & feel for Han Shuo (heavy cleave), Shen Heng (precision & wide parry),
     ///   and Lu Qingheng (agile skirmisher whose heavy attack fires a 3-arrow piercing volley)
@@ -2095,7 +2095,7 @@ namespace RiverMarch.Combat
     }
 
     /// <summary>
-    /// Animated Three Kingdoms soldier AI supporting Infantry (sword-shield), Spearman (long pike),
+    /// Animated soldier AI supporting Infantry (sword-shield), Spearman (long pike),
     /// Archer (recurve bow + quiver), and Boss roles:
     /// - Single-atlas URP_SoldierLit shader with 2x2 weathered face index, tint jitter, mud grime, smooth hit-flash
     /// - Modular headgear & weapon toggles (Doumou / Plumed / Headband, Sword+Shield / Spear / Bow+Quiver / BackFlag)

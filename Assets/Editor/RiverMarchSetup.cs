@@ -15,8 +15,8 @@ using UnityEngine.SceneManagement;
 namespace RiverMarch.Editor
 {
     /// <summary>
-    /// Master Unity 6.7 Setup & GPU Verification Pipeline for RiverMarch (三国行纪) — Milestone 1:
-    /// Realistic gritty Three Kingdoms battlefield (Total War: Three Kingdoms / Bannerlord look):
+    /// Master Unity 6.7 Setup & GPU Verification Pipeline for LieTuFengWang (裂土封王):
+    /// Gritty medieval low-fantasy battlefield:
     /// - 2K CC0 HDRI golden-autumn skybox + ReflectionProbe IBL + custom ACES/ColorAdjustments/Bloom VolumeProfile
     /// - 140x140 craggy ridged mountain valley terrain + 4-layer CC0 PBR triplanar/splatmap shader + wet shoreline
     /// - Sparkling animated shallow meandering creek + arched 6.8m-wide aged-timber military bridge
@@ -159,7 +159,7 @@ namespace RiverMarch.Editor
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            Debug.Log("[RiverMarchSetup] Realistic Three Kingdoms battlefield rebuild complete!");
+            Debug.Log("[RiverMarchSetup] Battlefield rebuild complete!");
         }
 
         [MenuItem("RiverMarch/2. Setup & Capture GPU Verification Screenshots")]
@@ -2028,7 +2028,7 @@ namespace RiverMarch.Editor
             // 7. Grounded Battlefield Storytelling Clutter (framed crates, hooped barrels, grain sacks, spear racks, broken spears)
             AddBattlefieldClutter(root, mats, props, rng);
 
-            // 8. Expanded 800x800m Multi-Zone Three Kingdoms Valley Layout:
+            // 8. Expanded 800x800m Multi-Zone Valley Layout:
             //    South Han Main Camp, North Wei Fortress Camp, West Hilltop Outpost, East Cavalry Staging Depot,
             //    plus sweeping valley forests & flanking cliff boulders!
             PopulateExpandedValleyZones(root, mats, props, rng);

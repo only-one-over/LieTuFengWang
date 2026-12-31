@@ -1650,7 +1650,7 @@ namespace RiverMarch.Audio
             AddProcedural("victory", MakeFanfare("Proc_Victory", new[] { 293.66f, 369.99f, 440.0f, 587.33f }, 0.16f));
             AddProcedural("defeat", MakeFanfare("Proc_Defeat", new[] { 293.66f, 261.63f, 220.0f, 174.61f }, 0.24f));
 
-            // Tactile Three Kingdoms wood/jade/coin UI fallbacks
+            // Tactile wood/jade/coin UI fallbacks
             AddProcedural("ui_click", MakeWoodTick("Proc_UiClick", 620f, 0.048f));
             AddProcedural("ui_tab", MakeWoodTick("Proc_UiTab", 780f, 0.055f));
             AddProcedural("ui_cancel", MakeWoodTick("Proc_UiCancel", 410f, 0.068f));

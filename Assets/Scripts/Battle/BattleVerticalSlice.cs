@@ -15,7 +15,7 @@ namespace RiverMarch.Battle
     /// Mobile Vertical Slice Battle Coordinator:
     /// - Removes static Editor PreviewActors at Play start
     /// - Spawns 3 switchable Hunyuan3D-2 Mini generals with real AnimatorControllers & blade trails
-    /// - Spawns opposing formations of real animated Three Kingdoms armored warriors (ZERO capsules!)
+    /// - Spawns opposing formations of real animated armored warriors (ZERO capsules!)
     /// - Manages hit spark VFX pool, army orders, and live HUD sync.
     /// </summary>
     public sealed class BattleVerticalSlice : MonoBehaviour

@@ -1,4 +1,4 @@
-"""Scan RawCC0/1-全套动作库带预览 and index curated Three Kingdoms combat/archery/riding/death FBX clips."""
+"""Scan RawCC0/1-全套动作库带预览 and index curated medieval combat/archery/riding/death FBX clips."""
 import json
 from pathlib import Path
 
